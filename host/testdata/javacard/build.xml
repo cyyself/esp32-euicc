@@ -1,0 +1,97 @@
+<?xml version="1.0"?>
+<!-- Builds the test applet CAPs for the Java Card VM tests.
+     ant -Dsdk=<oracle_javacard_sdks>/jc305u3_kit -Dantjc=<ant-javacard.jar>
+     (SDKs: https://github.com/martinpaljak/oracle_javacard_sdks,
+      ant-javacard: https://github.com/martinpaljak/ant-javacard)
+
+     The toolkit applet also needs the ETSI TS 102 241 UICC API (attachment of
+     the specification: uicc-api-for-java-card-REL-*.jar and the export files,
+     converted to format 2.1 for the 3.0.5 converter with the downgrade option of
+     tools/jc_exp.py, two dashes (an XML comment cannot spell it), see README):
+     ant toolkit -Dsdk=... -Dantjc=... -Duicc.jar=<jar> -Duicc.exp=<dir with uicc/toolkit/javacard/toolkit.exp ...>
+     (and "evtoolkit" for EventToolkit.cap, the toolkit events test applet, "fileview" for
+     FileTest.cap, the uicc.access test applet) -->
+<project name="rjcvm-test-applets" default="cap">
+  <taskdef name="javacard" classname="pro.javacard.ant.JavaCard" classpath="${antjc}"/>
+  <target name="cap">
+    <javacard jckit="${sdk}">
+      <cap aid="F000000001" package="com.esp32euicc.test" version="1.0" output="TestApplet.cap" sources="src">
+        <applet class="com.esp32euicc.test.TestApplet" aid="F00000000101"/>
+      </cap>
+    </javacard>
+  </target>
+  <target name="toolkit">
+    <javacard jckit="${sdk}">
+      <cap aid="F000000002" package="com.esp32euicc.tktest" version="1.0" output="HelloToolkit.cap"
+           sources="src-toolkit">
+        <applet class="com.esp32euicc.tktest.HelloToolkit" aid="F00000000201"/>
+        <import exps="${uicc.exp}" jar="${uicc.jar}"/>
+      </cap>
+    </javacard>
+  </target>
+  <target name="evtoolkit">
+    <javacard jckit="${sdk}">
+      <cap aid="F000000003" package="com.esp32euicc.evtest" version="1.0" output="EventToolkit.cap"
+           sources="src-evtoolkit">
+        <applet class="com.esp32euicc.evtest.EventToolkit" aid="F00000000301"/>
+        <import exps="${uicc.exp}" jar="${uicc.jar}"/>
+      </cap>
+    </javacard>
+  </target>
+  <target name="fileview">
+    <javacard jckit="${sdk}">
+      <cap aid="F000000004" package="com.esp32euicc.fvtest" version="1.0" output="FileTest.cap"
+           sources="src-fileview">
+        <applet class="com.esp32euicc.fvtest.FileTest" aid="F00000000401"/>
+        <import exps="${uicc.exp}" jar="${uicc.jar}"/>
+      </cap>
+    </javacard>
+  </target>
+  <!-- also needs the 3GPP TS 31.130 USIM API: -Dusim.jar=<31130_Annex_D.jar> -Dusim.exp=<converted exports> -->
+  <target name="usat">
+    <javacard jckit="${sdk}">
+      <cap aid="F000000005" package="com.esp32euicc.ustest" version="1.0" output="UsatTest.cap"
+           sources="src-usat">
+        <applet class="com.esp32euicc.ustest.UsatTest" aid="F00000000501"/>
+        <import exps="${uicc.exp}" jar="${uicc.jar}"/>
+        <import exps="${usim.exp}" jar="${usim.jar}"/>
+      </cap>
+    </javacard>
+  </target>
+  <target name="suci">
+    <javacard jckit="${sdk}">
+      <cap aid="F000000006" package="com.esp32euicc.sctest" version="1.0" output="SuciTest.cap"
+           sources="src-suci">
+        <applet class="com.esp32euicc.sctest.SuciTest" aid="F00000000601"/>
+        <import exps="${usim.exp}" jar="${usim.jar}"/>
+      </cap>
+    </javacard>
+  </target>
+  <!-- differential tests (tools/jc_diff.py): a library with a shareable interface,
+       the probe applet JcDiff and its firewall client JcPeer; Java Card 2.2.2 API only -->
+  <target name="jcdiff">
+    <javacard jckit="${sdk}">
+      <cap aid="F000000010" package="com.esp32euicc.jcshare" version="1.0" output="JcShare.cap"
+           sources="src-jcshare" export="jcshare_exp" jar="jcshare.jar"/>
+      <cap aid="F000000011" package="com.esp32euicc.jcdiff" version="1.0" output="JcDiff.cap"
+           sources="src-jcdiff">
+        <applet class="com.esp32euicc.jcdiff.JcDiff" aid="F00000001101"/>
+        <import exps="jcshare_exp" jar="jcshare_exp/jcshare.jar"/>
+      </cap>
+      <cap aid="F000000012" package="com.esp32euicc.jcpeer" version="1.0" output="JcPeer.cap"
+           sources="src-jcpeer">
+        <applet class="com.esp32euicc.jcpeer.JcPeer" aid="F00000001201"/>
+        <import exps="jcshare_exp" jar="jcshare_exp/jcshare.jar"/>
+      </cap>
+    </javacard>
+  </target>
+  <target name="avail">
+    <javacard jckit="${sdk}">
+      <cap aid="F000000007" package="com.esp32euicc.avtest" version="1.0" output="AvailTest.cap"
+           sources="src-avail">
+        <applet class="com.esp32euicc.avtest.AvailTest" aid="F00000000701"/>
+        <import exps="${uicc.exp}" jar="${uicc.jar}"/>
+      </cap>
+    </javacard>
+  </target>
+</project>

@@ -1,0 +1,56 @@
+[package]
+name = "esp32-euicc-fw"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT"
+description = "ESP32-S3 firmware of the eUICC: the euicc core with the ISO 7816, USB CCID and BLE drivers"
+
+[[bin]]
+name = "esp32-euicc-fw"
+harness = false
+
+[profile.release]
+opt-level = "s"
+debug = true
+lto = "fat"
+codegen-units = 1
+
+[profile.dev]
+debug = true
+opt-level = "z"
+
+[features]
+# QEMU has no Bluetooth (the controller init asserts): BLE off
+qemu = []
+
+[dependencies]
+log = "0.4"
+esp-idf-svc = { version = "0.54", features = ["std", "binstart"] }
+euicc = { path = "../crates/euicc" }
+
+[build-dependencies]
+embuild = "0.33"
+
+[package.metadata.esp-idf-sys]
+esp_idf_sdkconfig_defaults = ["sdkconfig.defaults"]
+
+# the "ESP32 eUICC" build options (Kconfig only; firmware/src/config.rs reads them)
+[[package.metadata.esp-idf-sys.extra_components]]
+component_dirs = ["components/euicc_config"]
+
+[[package.metadata.esp-idf-sys.extra_components]]
+remote_component = { name = "espressif/esp_tinyusb", version = "^3.0.1" }
+bindings_header = "src/tinyusb_bindings.h"
+bindings_module = "tinyusb"
+
+# the cfgs esp-idf-sys sets from the "ESP32 eUICC" Kconfig booleans (firmware/src/config.rs)
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = [
+    'cfg(esp_idf_euicc_usb_ccid)', 'cfg(esp_idf_euicc_ble)', 'cfg(esp_idf_euicc_ble_proto_9esim)',
+    'cfg(esp_idf_euicc_ble_proto_estk)', 'cfg(esp_idf_euicc_ble_proto_estk_red)', 'cfg(esp_idf_euicc_ble_proto_beesim)',
+    'cfg(esp_idf_euicc_stk_menu)', 'cfg(esp_idf_euicc_dummy_profile)', 'cfg(esp_idf_euicc_selftest_at_boot)',
+    'cfg(esp_idf_euicc_pin_counter_first)',
+    # set by esp-idf-sys for ESP-IDF 6.0 and newer
+    'cfg(esp_idf_version_at_least_6_0_0)',
+] }

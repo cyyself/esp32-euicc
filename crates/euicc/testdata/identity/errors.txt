@@ -1,0 +1,196 @@
+eid 89049032123451234512345678901235 builtin | ok
+commit | ERR no provisioning in progress (prov begin)
+put 0 ci ci0.der 0 470 | ERR no provisioning in progress (prov begin)
+keygen 0 nist | ERR no provisioning in progress (prov begin)
+begin | ok
+commit | ERR no credential set
+begin | ok
+put 1 ci ci0.der 0 470 | ok
+commit | ERR sets must be numbered from 0 without gaps
+begin | ok
+put 0 ci ci0.der 0 470 | ok
+put 0 eum eum0.der 0 500 | ok
+put 0 eum eum0.der 500 82 | ok
+put 0 euicc eu0.der 0 500 | ok
+put 0 euicc eu0.der 500 29 | ok
+sk 0 b77c6f84b3bbe8afb75ff3fa3e7b63e242ba2fc206078678691209d6173e4fbd | ok
+sk 2 12f1f8148dba68ce788474a421d3da370d5178b7553ce87951f69d1ff412f1a7 | ok
+commit | ERR sets must be numbered from 0 without gaps
+begin | ok
+put 0 ci ci0.der 0 470 | ok
+put 0 eum eum0.der 0 500 | ok
+put 0 eum eum0.der 500 82 | ok
+put 0 euicc eu0.der 0 500 | ok
+put 0 euicc eu0.der 500 29 | ok
+sk 0 b77c6f84b3bbe8afb75ff3fa3e7b63e242ba2fc206078678691209d6173e4fbd | ok
+put 1 eum eum1.der 0 500 | ok
+put 1 eum eum1.der 500 82 | ok
+commit | ERR set 1: CI certificate missing
+begin | ok
+put 0 ci ci0.der 0 470 | ok
+commit | ERR set 0: EUM certificate missing
+begin | ok
+put 0 ci ci0_trunc.der 0 460 | ok
+put 0 eum eum0.der 0 500 | ok
+put 0 eum eum0.der 500 82 | ok
+put 0 euicc eu0.der 0 500 | ok
+put 0 euicc eu0.der 500 29 | ok
+sk 0 b77c6f84b3bbe8afb75ff3fa3e7b63e242ba2fc206078678691209d6173e4fbd | ok
+commit | ERR set 0: CI certificate does not parse
+begin | ok
+put 0 ci ci0_trail.der 0 471 | ok
+put 0 eum eum0.der 0 500 | ok
+put 0 eum eum0.der 500 82 | ok
+put 0 euicc eu0.der 0 500 | ok
+put 0 euicc eu0.der 500 29 | ok
+sk 0 b77c6f84b3bbe8afb75ff3fa3e7b63e242ba2fc206078678691209d6173e4fbd | ok
+commit | ERR set 0: CI certificate does not parse
+begin | ok
+put 0 ci ci_p384.der 0 483 | ok
+put 0 eum eum0.der 0 500 | ok
+put 0 eum eum0.der 500 82 | ok
+put 0 euicc eu0.der 0 500 | ok
+put 0 euicc eu0.der 500 29 | ok
+sk 0 b77c6f84b3bbe8afb75ff3fa3e7b63e242ba2fc206078678691209d6173e4fbd | ok
+commit | ERR set 0: CI certificate: curve must be NIST P-256 or brainpoolP256r1, one per set
+begin | ok
+put 0 ci ci0.der 0 470 | ok
+put 0 eum eum0.der 0 500 | ok
+put 0 eum eum0.der 500 82 | ok
+put 0 euicc eu_brp_in_nist.der 0 497 | ok
+sk 0 3e76b909ab4f2fc251d53a65e4750304827633c7537e25fb0a19640f96383325 | ok
+commit | ERR set 0: eUICC certificate: curve must be NIST P-256 or brainpoolP256r1, one per set
+begin | ok
+put 0 ci ci0.der 0 470 | ok
+put 0 eum eum0.der 0 500 | ok
+put 0 eum eum0.der 500 82 | ok
+put 0 euicc eu0.der 0 500 | ok
+put 0 euicc eu0.der 500 29 | ok
+commit | ERR set 0: eUICC private key missing
+begin | ok
+put 0 ci eum0.der 0 500 | ok
+put 0 ci eum0.der 500 82 | ok
+put 0 eum eum0.der 0 500 | ok
+put 0 eum eum0.der 500 82 | ok
+put 0 euicc eu0.der 0 500 | ok
+put 0 euicc eu0.der 500 29 | ok
+sk 0 b77c6f84b3bbe8afb75ff3fa3e7b63e242ba2fc206078678691209d6173e4fbd | ok
+commit | ERR set 0: CI certificate is not self-signed
+begin | ok
+put 0 ci ci0.der 0 470 | ok
+put 0 eum eum_other.der 0 500 | ok
+put 0 eum eum_other.der 500 82 | ok
+put 0 euicc eu0.der 0 500 | ok
+put 0 euicc eu0.der 500 29 | ok
+sk 0 b77c6f84b3bbe8afb75ff3fa3e7b63e242ba2fc206078678691209d6173e4fbd | ok
+commit | ERR set 0: EUM certificate is not signed by the CI
+begin | ok
+put 0 ci ci0.der 0 470 | ok
+put 0 eum eum0.der 0 500 | ok
+put 0 eum eum0.der 500 82 | ok
+put 0 euicc eu_by_other_eum.der 0 500 | ok
+put 0 euicc eu_by_other_eum.der 500 29 | ok
+sk 0 b77c6f84b3bbe8afb75ff3fa3e7b63e242ba2fc206078678691209d6173e4fbd | ok
+commit | ERR set 0: eUICC certificate is not signed by the EUM
+begin | ok
+put 0 ci ci0.der 0 470 | ok
+put 0 eum eum0.der 0 500 | ok
+put 0 eum eum0.der 500 82 | ok
+put 0 euicc eu_role_eum.der 0 500 | ok
+put 0 euicc eu_role_eum.der 500 16 | ok
+sk 0 b77c6f84b3bbe8afb75ff3fa3e7b63e242ba2fc206078678691209d6173e4fbd | ok
+commit | ERR set 0: EUM/eUICC: wrong certificate policy (role)
+begin | ok
+put 0 ci ci_ski8.der 0 407 | ok
+put 0 eum eum_ski8.der 0 441 | ok
+put 0 euicc eu_ski8.der 0 477 | ok
+sk 0 b77c6f84b3bbe8afb75ff3fa3e7b63e242ba2fc206078678691209d6173e4fbd | ok
+commit | ERR set 0: CI certificate needs a 20-byte subjectKeyIdentifier
+begin | ok
+put 0 ci ci0.der 0 470 | ok
+put 0 eum eum0.der 0 500 | ok
+put 0 eum eum0.der 500 82 | ok
+put 0 euicc eu0.der 0 500 | ok
+put 0 euicc eu0.der 500 29 | ok
+sk 0 55f0006e0a55e5655c4b0deef04f181de816c64fc1a8d2f427350126c3a42e8b | ok
+commit | ERR set 0: eUICC private key does not match the certificate
+begin | ok
+put 0 ci ci0.der 0 470 | ok
+put 0 eum eum0.der 0 500 | ok
+put 0 eum eum0.der 500 82 | ok
+put 0 euicc eu0.der 0 500 | ok
+put 0 euicc eu0.der 500 29 | ok
+sk 0 0000000000000000000000000000000000000000000000000000000000000000 | ok
+commit | ERR set 0: eUICC private key does not match the certificate
+begin | ok
+put 0 ci ci0.der 0 470 | ok
+put 0 eum eum0.der 0 500 | ok
+put 0 eum eum0.der 500 82 | ok
+put 0 euicc eu_badeid.der 0 500 | ok
+put 0 euicc eu_badeid.der 500 15 | ok
+sk 0 b77c6f84b3bbe8afb75ff3fa3e7b63e242ba2fc206078678691209d6173e4fbd | ok
+commit | ERR set 0: eUICC certificate: subject serialNumber is not a valid 32-digit EID
+begin | ok
+put 0 ci ci0.der 0 470 | ok
+put 0 eum eum0.der 0 500 | ok
+put 0 eum eum0.der 500 82 | ok
+put 0 euicc eu_eid31.der 0 500 | ok
+put 0 euicc eu_eid31.der 500 15 | ok
+sk 0 b77c6f84b3bbe8afb75ff3fa3e7b63e242ba2fc206078678691209d6173e4fbd | ok
+commit | ERR set 0: eUICC certificate: subject serialNumber is not a valid 32-digit EID
+begin | ok
+put 0 ci ci0.der 0 470 | ok
+put 0 eum eum0.der 0 500 | ok
+put 0 eum eum0.der 500 82 | ok
+put 0 euicc eu_noserial.der 0 472 | ok
+sk 0 b77c6f84b3bbe8afb75ff3fa3e7b63e242ba2fc206078678691209d6173e4fbd | ok
+commit | ERR set 0: eUICC certificate: subject serialNumber is not a valid 32-digit EID
+begin | ok
+put 0 ci ci0.der 0 470 | ok
+put 0 eum eum0.der 0 500 | ok
+put 0 eum eum0.der 500 82 | ok
+put 0 euicc eu0.der 0 500 | ok
+put 0 euicc eu0.der 500 29 | ok
+sk 0 b77c6f84b3bbe8afb75ff3fa3e7b63e242ba2fc206078678691209d6173e4fbd | ok
+put 1 ci ci1.der 0 470 | ok
+put 1 eum eum1.der 0 500 | ok
+put 1 eum eum1.der 500 82 | ok
+put 1 euicc eu1_other_eid.der 0 500 | ok
+put 1 euicc eu1_other_eid.der 500 31 | ok
+sk 1 9caa96bc3dd85baf9db93103c820846f7b3ecd87745feff8e08b19c6a4b38830 | ok
+commit | ERR set 1: EID differs from set 0
+begin | ok
+put 0 ci ci0.der 0 470 | ok
+put 0 eum eum0.der 0 500 | ok
+put 0 eum eum0.der 500 82 | ok
+put 0 euicc eu0.der 0 500 | ok
+put 0 euicc eu0.der 500 29 | ok
+sk 0 b77c6f84b3bbe8afb75ff3fa3e7b63e242ba2fc206078678691209d6173e4fbd | ok
+put 1 ci ci0.der 0 470 | ok
+put 1 eum eum0.der 0 500 | ok
+put 1 eum eum0.der 500 82 | ok
+put 1 euicc eu0.der 0 500 | ok
+put 1 euicc eu0.der 500 29 | ok
+sk 1 b77c6f84b3bbe8afb75ff3fa3e7b63e242ba2fc206078678691209d6173e4fbd | ok
+commit | ERR set 1: CI already used by another set
+begin | ok
+put 4 ci ci0.der 0 470 | ERR set must be 0..3
+put 0 ci big.der 0 500 | ok
+put 0 ci big.der 500 500 | ok
+put 0 ci big.der 1000 410 | ERR certificate too large (max 1024 bytes)
+sk 0 01010101010101010101010101010101010101010101010101010101010101 | ERR private key must be 32 bytes
+keygen 7 nist | ERR set must be 0..3
+keygen 0 brp | ok
+put 1 ci ci0.der 0 470 | ok
+abort | ok
+commit | ERR no provisioning in progress (prov begin)
+begin | ok
+put 0 ci ci0.der 0 470 | ok
+put 0 eum eum0.der 0 500 | ok
+put 0 eum eum0.der 500 82 | ok
+put 0 euicc eu_nopolicy.der 0 472 | ok
+keygen 0 nist | ok
+commit | ERR set 0: eUICC private key does not match the certificate
+abort | ok
+eid 89049032123451234512345678901235 builtin | ok
+blob - | ok

@@ -1,0 +1,109 @@
+# esp32-euicc
+
+Firmware that turns an ESP32-S3 into a **consumer eUICC** (GSMA SGP.22 v2.2.2).
+Wire it to the SIM contacts of a phone, modem or card reader and it behaves like
+an eSIM: an LPA ([lpac], a phone's LPA, [NekokoLPA2], …) downloads profiles from
+an SM-DP+ and enables, disables and deletes them, and the enabled profile works
+as a normal UICC with USIM and ISIM.
+
+![An ESP32-S3 board wired to a SIM adapter, with NekokoLPA2 on a phone managing it over Bluetooth LE](docs/images/esp32-euicc-nekokolpa2.jpg)
+
+It carries the public **GSMA SGP.26 test certificates** (EID
+`89049032123451234512345678901235`, NIST P-256 and brainpoolP256r1), or an
+identity you provision.
+
+> SGP.26 test keys are published. Only test infrastructure (osmo-smdpp, SGP.23
+> test SM-DP+s, your own PKI) accepts this card; operators' production SM-DP+s
+> refuse it. Never use test keys in a product.
+
+## Features
+
+* **SIM side:** ISO 7816-3 T=0 on three GPIOs, UICC commands (ETSI TS 102 221),
+  USIM / ISIM / CSIM, MILENAGE, TUAK and the TS.48 test algorithm, GBA_U, SUCI
+  concealment, EF.ARR access control, BER-TLV files.
+* **Remote SIM Provisioning:** the ISD-R with ES10a/b/c, profile download (BSP /
+  SCP03t), notifications, CRLs, profile policy rules, and SGP.22 v3.1 Device
+  Change. Up to four credential sets with different CIs, so one card serves the
+  SGP.26 test SM-DP+s and your own.
+* **Profile packages:** SAIP 2.x / 3.x, installed as they arrive (no PSRAM
+  needed).
+* **Over the air:** SMS-PP with SCP80, RFM and RAM (ETSI TS 102 225 / 226).
+* **Managed from three sides at once:** the SIM contacts, **USB** (a CCID
+  reader with the card inserted, for PC/SC and lpac) and **Bluetooth LE**
+  (BLE-eSIM, 9eSIM, ESTKme, ESTKme RED, BeeSIM: the protocols NekokoLPA2
+  speaks).
+* **In a phone:** a SIM Toolkit menu to switch profiles and control Bluetooth,
+  and ARA-M rules so Android LPA apps can reach the eUICC.
+* **Java Card applets** from profile packages and RAM, with the UICC toolkit
+  API: optional, through the [rjcvm](rjcvm/README.md) runtime (the `rjcvm/`
+  submodule, not public yet).
+
+The full list, what is not implemented, security notes and the specifications
+used: [docs/features.md](docs/features.md).
+
+## Quick start
+
+You need an ESP32-S3 (PSRAM optional), ESP-IDF v6.1 in `~/esp-idf-v6.1`, and the
+Rust Xtensa toolchain from [espup](https://github.com/esp-rs/espup). Read
+[docs/hardware.md](docs/hardware.md) before wiring anything: the ESP32-S3 is
+3.3 V only.
+
+```sh
+cd firmware && . ./env.sh
+cargo build --release && ./mkimage.sh        # target/xtensa-esp32s3-espidf/release/esp32-euicc-fw.bin
+cd .. && tools/flash_euicc.py -p /dev/ttyUSB0  # erases the card, flashes, gives the board its own EID and BLE password
+```
+
+`flash_euicc.py --sgp26` keeps the SGP.26 test identity instead. To update the
+firmware later without touching the card's data, flash only the app at 0x10000.
+On the serial console (UART0, 115200 baud), `selftest` checks the core and
+`status` shows the profiles.
+
+Then manage it with lpac, through a card reader or the board's own USB reader:
+
+```sh
+lpac chip info
+lpac profile download -s testsmdpplus1.example.com -m TS48v5_SAIP2.3_NoBERTLV
+lpac profile enable <ICCID>
+```
+
+On Linux, libccid needs the board's VID/PID once
+([docs/usage.md](docs/usage.md#over-usb-built-in-ccid-reader)). Over Bluetooth,
+NekokoLPA2 finds the card as `BLE-eSIM-ESP32-…`; `ble` on the console shows the
+password.
+
+## Documentation
+
+| | |
+|---|---|
+| [features.md](docs/features.md) | everything the card implements, what it does not, security notes, specifications |
+| [hardware.md](docs/hardware.md) | wiring, voltage levels, using it as a phone's SIM, troubleshooting |
+| [building.md](docs/building.md) | build options, flashing, memory without PSRAM, the console |
+| [provisioning.md](docs/provisioning.md) | the eUICC identity (your own PKI, several CIs), Bluetooth names and passwords |
+| [usage.md](docs/usage.md) | card readers, USB, Bluetooth, a test SM-DP+, a profile for your own network, phones, the SIM Toolkit menu |
+| [testing.md](docs/testing.md) | host tests, QEMU, interoperability with osmo-smdpp and lpac, verified results |
+| [javacard.md](docs/javacard.md) | the Java Card runtime in the card: applets in profiles, RAM over OTA |
+| [development.md](docs/development.md) | code layout and conventions |
+
+## Repository layout
+
+```
+crates/euicc/        the eUICC core (Rust, no_std + alloc), hardware-independent
+crates/euicc-host/   the core as a C library for the Python tests
+firmware/            the ESP32-S3 firmware: ISO 7816 driver, NVS storage, USB CCID, BLE, console
+host/                Python around the core: shells, the CCID twin, the test suites
+tools/               provisioning, profile and certificate generators, lpac bridge, BLE clients
+certs/sgp26-v1.5/    the GSMA SGP.26 test certificates
+rjcvm/               the Java Card runtime (optional git submodule)
+docs/                the documentation
+```
+
+The C implementation this was ported from is on branch `legacy-c`.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The Java Card runtime, rjcvm, is MIT too. Code
+ported from NekokoLPA2: [THIRD_PARTY.md](THIRD_PARTY.md).
+
+[lpac]: https://github.com/estkme-group/lpac
+[NekokoLPA2]: https://github.com/iebb/NekokoLPA2

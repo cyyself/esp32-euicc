@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+"""Flash an ESP32-S3 with the esp32-euicc firmware and give it its own identity.
+
+  tools/flash_euicc.py -p /dev/ttyUSB0
+
+1. erases the eUICC state and the system NVS (not phy_init; --keep-data skips this),
+2. flashes bootloader, partition table and app (firmware/mkimage.sh: bootloader.bin,
+   partitions.bin, esp32-euicc-fw.bin in firmware/target/xtensa-esp32s3-espidf/release,
+   or the directory given with --build),
+3. issues a random EID: key generated on the card, eUICC certificates signed by a
+   local test PKI (created on first use, default ~/.esp32-euicc/pki),
+4. sets a random BLE password for each advertised BLE protocol that has one
+   (9eSIM, BLE-eSIM; ESTKme, ESTKme RED and BeeSIM have none),
+5. prints and saves the result (PKI/boards/<EID>.json).
+
+--keep-data keeps the board as it is: nothing erased, its BLE passwords stay
+(unless --password is given), and so does its identity (unless --eid /
+--eid-from-mac / --sgp26 is given; replacing an identity the board was given
+needs --replace-identity: its key exists only on the board).  The board's record
+in PKI/boards/ is updated, not replaced.
+
+A board with its own EID only works with an SM-DP+ that trusts that PKI: for
+osmo-smdpp, copy PKI/certs to pysim/smdpp-data/<name> and start it with -c <name>.
+--sgp26 gives the board the built-in SGP.26 test identity (works with every SGP.26
+test SM-DP+).
+
+Needs esptool, pyserial and cryptography (pip install esptool pyserial cryptography).
+Use the board's USB-UART port (the console); the native USB port is the card reader.
+"""
+import argparse
+import datetime
+import json
+import os
+import re
+import secrets
+import struct
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import euicc_prov as P  # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_PKI = os.path.join(os.path.expanduser('~'), '.esp32-euicc', 'pki')
+
+
+def data_partitions(table_bin):
+    """(label, offset, size) of the data partitions in an ESP-IDF partition table"""
+    out = []
+    data = open(table_bin, 'rb').read()
+    for o in range(0, len(data) - 31, 32):
+        magic, ptype, _, off, size = struct.unpack_from('<HBBII', data, o)
+        if magic != 0x50AA:   # 0xEBEB = MD5 entry, 0xFFFF = end
+            break
+        label = data[o + 12:o + 28].split(b'\0')[0].decode()
+        if ptype == 1:
+            out.append((label, off, size))
+    return out
+
+
+BUILD = os.path.join(HERE, '..', 'firmware', 'target', 'xtensa-esp32s3-espidf', 'release')
+FILES = (('0x0', 'bootloader.bin'), ('0x8000', 'partitions.bin'), ('0x10000', 'esp32-euicc-fw.bin'))
+
+
+def app_partition(table_bin):
+    """(offset, size) of the first app partition (the factory app)"""
+    data = open(table_bin, 'rb').read()
+    for o in range(0, len(data) - 31, 32):
+        magic, ptype, subtype, off, size = struct.unpack_from('<HBBII', data, o)
+        if magic != 0x50AA:
+            break
+        if ptype == 0:
+            return off, size
+    return None
+
+
+def esptool(port, baud, *args):
+    cmd = [sys.executable, '-m', 'esptool', '-p', port, '--chip', 'esp32s3', '-b', str(baud)] + list(args)
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode:
+        sys.stderr.write(r.stdout[-2000:] + r.stderr[-2000:])
+        raise SystemExit('esptool failed: %s' % ' '.join(args[:3]))
+    return r.stdout
+
+
+def wait_console(port, timeout=20):
+    end = time.time() + timeout
+    while time.time() < end:
+        try:
+            con = P.SerialConsole(port)
+        except Exception:
+            time.sleep(0.5)
+            continue
+        try:
+            con.run('id', timeout=3)
+            return con
+        except P.ConsoleError:
+            con.close()
+            time.sleep(0.5)
+    raise SystemExit('no answer on the console of %s (is it the USB-UART port?)' % port)
+
+
+def random_eid(ein):
+    return P.eid_complete(ein + ''.join(secrets.choice('0123456789') for _ in range(30 - len(ein))))
+
+
+BLE_LABEL = {'9esim': '9eSIM', 'linklan': 'BLE-eSIM', 'estk': 'ESTKme', 'estkred': 'ESTKme RED', 'beesim': 'BeeSIM'}
+
+
+def ble_value(v):
+    """a "ble" console value without its note ("(default, ...)", "(... has no authentication ...)")"""
+    return re.sub(r' \((default|[^()]* has no authentication)[^()]*\)$', '', v)
+
+
+def random_password(protocol):
+    if protocol == '9esim':   # the 9eSIM protocol: 6 hex digits
+        return '%06X' % secrets.randbelow(1 << 24)
+    return '%08d' % secrets.randbelow(10 ** 8)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('-p', '--port', required=True, help='serial port of the board (USB-UART), e.g. /dev/ttyUSB0')
+    ap.add_argument('--build', default=BUILD,
+                    help='directory with bootloader.bin, partitions.bin and esp32-euicc-fw.bin '
+                         '(default: the release build, firmware/mkimage.sh)')
+    ap.add_argument('--pki', default=DEFAULT_PKI, help='test PKI directory (created if missing)')
+    ap.add_argument('-b', '--baud', type=int, default=460800)
+    ap.add_argument('--keep-data', action='store_true', help='do not erase the eUICC state')
+    ap.add_argument('--no-flash', action='store_true', help='only provision an already flashed board')
+    g = ap.add_mutually_exclusive_group()
+    g.add_argument('--sgp26', action='store_true', help='keep the SGP.26 test identity')
+    g.add_argument('--eid', help='this EID instead of a random one')
+    g.add_argument('--eid-from-mac', action='store_true', help='EID = EIN + MAC instead of random')
+    ap.add_argument('--password', help='this BLE password instead of a random one '
+                    '(BLE-eSIM: 4 to 32 printable characters, no spaces; 9eSIM: 6 hex digits)')
+    ap.add_argument('--replace-identity', action='store_true',
+                    help='with --keep-data or --no-flash: allow replacing an identity the board was given')
+    a = ap.parse_args()
+
+    # the arguments, before anything is erased or flashed
+    if a.password and not re.fullmatch(r'[!-~]{4,32}', a.password):
+        raise SystemExit('--password: 4 to 32 printable characters without spaces (BLE-eSIM), '
+                         'or 6 hex digits (9eSIM)')
+    if a.eid and not P.eid_valid(a.eid):
+        raise SystemExit('--eid: not a valid EID (32 digits, ISO 7064 MOD 97-10 check digits)')
+
+    build = os.path.abspath(a.build)
+    if not a.no_flash:
+        # everything checked before anything is erased
+        missing = [f for _, f in FILES if not os.path.exists(os.path.join(build, f))]
+        if missing:
+            raise SystemExit('%s: %s not found (build the firmware, then firmware/mkimage.sh)'
+                             % (build, ', '.join(missing)))
+        table = os.path.join(build, 'partitions.bin')
+        app = os.path.join(build, 'esp32-euicc-fw.bin')
+        part = app_partition(table)
+        if not part:
+            raise SystemExit('%s: no app partition' % table)
+        files = [(hex(part[0]) if f == 'esp32-euicc-fw.bin' else off, f) for off, f in FILES]
+        write = ['write_flash'] + [x for off, f in files for x in (off, os.path.join(build, f))]
+        lim = part[1]
+        if os.path.getsize(app) > lim:
+            raise SystemExit('%s is %d bytes, the app partition %d: it would overwrite the data after it'
+                             % (app, os.path.getsize(app), lim))
+        if not a.keep_data:
+            for label, off, size in data_partitions(table):
+                if label == 'phy_init':
+                    continue  # RF calibration: nothing of the eUICC
+                print('erasing %-10s 0x%06X +0x%X' % (label, off, size))
+                esptool(a.port, a.baud, '--after', 'no_reset', 'erase_region', hex(off), hex(size))
+        print('flashing the firmware from %s ...' % build)
+        esptool(a.port, a.baud, '--before', 'default_reset', '--after', 'hard_reset', *write)
+    keep_identity = a.keep_data and not (a.eid or a.eid_from_mac or a.sgp26)
+    keep_board = a.keep_data or a.no_flash  # its stored state is still there
+
+    con = wait_console(a.port)
+    try:
+        mac = P.card_mac(con)
+        if keep_board and not keep_identity and not a.replace_identity:
+            ident = con.run('id')
+            if any(l.startswith('identity: provisioned') for l in ident):
+                old = [l[4:] for l in ident if l.startswith('EID ')]
+                raise SystemExit('the board has its own identity (EID %s), whose key exists only on the board: '
+                                 'add --replace-identity to replace it' % (old[0] if old else '?'))
+        if a.sgp26 or keep_identity:
+            if a.sgp26:
+                con.run('prov default')  # the built-in SGP.26 identity (refused if profiles are installed)
+            ident = con.run('id')
+            eid = [l[4:] for l in ident if l.startswith('EID ')][0]
+        else:
+            if not P.pki_curves(a.pki):
+                print('creating the test PKI in %s' % a.pki)
+                P.pki_init(a.pki)
+            ein = P.eum_ein(P.load_pki(a.pki, P.pki_curves(a.pki)[0])[1]) or P.DEFAULT_EIN
+            eid = a.eid or (P.eid_from_mac(mac, ein) if a.eid_from_mac else random_eid(ein))
+            print('issuing EID %s (key generated on the card) ...' % eid)
+            P.issue(con, a.pki, eid)
+        def ble_settings():
+            return {l.split(' ', 1)[0]: l.split(' ', 1)[1] for l in con.run('ble') if ' ' in l}
+        # every advertised protocol (the primary first): a random password where it has one
+        protocols = ble_value(ble_settings()['protocol']).split(',')
+        if a.password and protocols[0] == '9esim' and not re.fullmatch(r'[0-9A-Fa-f]{6}', a.password):
+            raise SystemExit('--password: the primary protocol is 9eSIM, which takes 6 hex digits')
+        for i, p in enumerate(protocols):
+            if a.keep_data and not (i == 0 and a.password):
+                continue  # --keep-data: the board's passwords stay
+            if p in ('9esim', 'linklan'):
+                con.run('ble password %s %s' % (p, a.password if i == 0 and a.password else random_password(p)))
+        st = ble_settings()
+        ble = []
+        for i, p in enumerate(protocols):
+            key = '' if i == 0 else p + '.'
+            pw = ble_value(st[key + 'password'])
+            ble.append({'protocol': p, 'name': ble_value(st[key + 'name']), 'password': None if pw == 'none' else pw})
+        protocol, name, password = ble[0]['protocol'], ble[0]['name'], ble[0]['password']
+    except P.ConsoleError as e:
+        raise SystemExit('provisioning failed: %s' % e)
+    finally:
+        con.close()
+
+    board = {'eid': eid, 'mac': mac.hex(':'), 'ble_protocol': protocol, 'ble_name': name, 'ble_password': password,
+             'ble': ble,
+             'identity': 'SGP.26' if a.sgp26 else 'test PKI %s' % os.path.abspath(a.pki),
+             'date': datetime.datetime.now().isoformat(timespec='seconds')}
+    if keep_identity:
+        board['identity'] = 'kept (as on the board)'
+    if not a.sgp26:
+        os.makedirs(os.path.join(a.pki, 'boards'), exist_ok=True)
+        rec = os.path.join(a.pki, 'boards', '%s.json' % eid)
+        if keep_identity and os.path.exists(rec):
+            # the board's record: its identity entry stays, the BLE settings are refreshed
+            try:
+                with open(rec) as f:
+                    old = json.load(f)
+                board = dict(old, **{k: v for k, v in board.items() if k not in ('identity', 'date')},
+                             updated=board['date'])
+            except (OSError, ValueError):
+                pass
+        P.write_file(rec, json.dumps(board, indent=2), private=True)  # holds BLE passwords
+    print()
+    print('  EID           %s' % eid)
+    print('  MAC           %s' % board['mac'])
+    for b in ble:
+        print('  BLE           %s (%s)' % (b['name'], BLE_LABEL.get(b['protocol'], b['protocol'])))
+        print('  BLE password  %s' % (b['password'] or 'none (the protocol has no authentication)'))
+    if not a.sgp26:
+        print('  record        %s' % rec)
+        print('  SM-DP+ certs  %s/certs (osmo-smdpp: smdpp-data/<name> + -c <name>)' % os.path.abspath(a.pki))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

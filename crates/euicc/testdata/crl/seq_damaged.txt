@@ -1,0 +1,45 @@
+identity builtin
+certs dpauth_nist.der dppb_nist.der dpauth_brp.der dppb_brp.der n_1.der n_5.der n_5nm.der n_128.der n_12345.der n_777.der n_big.der n_empty.der n_neg.der n_b20.der n_z.der b_12345.der
+image dmg_a.bin
+check 0000111011000001
+# 1: delta on the stored 10 (pending 11 stays) -> [2]
+load dmg_01.der bf3507a005a003020102 8d84a5c8fb7f9c469bf7101bd76e2a1edf3babb17bc62e234e23e3e9431d39ab 0000111011000001
+# 2: the stored pending CRL completed -> []
+load dmg_02.der bf3502a000 4961a63d7f4639699b506a556283c9d81368769b50709271e89c085f5fb5a2df 0000111000000001
+# 3: BRP 4 -> []
+load dmg_03.der bf3502a000 f0a3bb43929e0e1919259efe1ac477c8e58161146eece93ea186f88e212bc442 0000111000000000
+image dmg_b.bin
+check 0000111011000001
+# 4: the damaged version is forgotten: 1 is taken -> []
+load dmg_04.der bf3502a000 8629f9f0e3a7e85ad4f25a0e7d3fcbdb39706c3bce8f7e55bab8e9b3d3082d5d 0000011000000001
+# 5: BRP: its version stays -> 5
+load dmg_05.der bf3503810105 8629f9f0e3a7e85ad4f25a0e7d3fcbdb39706c3bce8f7e55bab8e9b3d3082d5d 0000011000000001
+image dmg_c.bin
+check 0000000000000000
+# 6: n > 64: nothing kept -> []
+load dmg_06.der bf3502a000 261eaedcd8c0506c1297f6413d17414c10a626a8e721e6f6fe0e1b14c1c1f5ce 0000011000000000
+image dmg_d.bin
+check 0000000000000000
+image dmg_e.bin
+check 0000000000000000
+image dmg_f.bin
+check 0000000000000010
+# 7: a full store: one removed, one added -> []
+load dmg_07.der bf3502a000 aace4e598797ffcd074f9cbe536e87556938047933d6430346f1f892a4937e54 0000000000000010
+# 8: a full store: no room -> 3
+load dmg_08.der bf3503810103 aace4e598797ffcd074f9cbe536e87556938047933d6430346f1f892a4937e54 0000000000000010
+# 9: a full CRL replaces its CI's entries -> []
+load dmg_09.der bf3502a000 1eb1c18a0880a5e600b590e46cf6b6012013b48caab77bb4291483ddad6dd0c8 0000000000000000
+image dmg_g.bin
+check 0000100000000000
+# 10: older than the last record -> 5
+load dmg_10.der bf3503810105 e8ff482d9378cc697ad9a9491a0c57981d26f568609c5f2a3845932465fd37ef 0000100000000000
+# 11: the last record replaced -> []
+load dmg_11.der bf3502a000 d1d089686c4f9d64ffd6adcd785039e73a07bbc4dc9ff0de536265d237ad4ada 0000100000000000
+image dmg_h.bin
+check 0000000000010000
+# 12: delta 11 on 00 00 0A -> []
+load dmg_12.der bf3502a000 df1f151c43cd593facd3717dfb8dc73f9faeb8aa1fc7eaeb766048ed2692e90c 0000011000010000
+# 13: delta 12 (the staged 00 0C is superseded) -> []
+load dmg_13.der bf3502a000 f9d216c59f470b708411774b496492eb80e207366d88bd9d469cec279f8ac9ff 0000011001010000
+final dmg_final.bin

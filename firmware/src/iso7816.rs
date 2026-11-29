@@ -1,0 +1,494 @@
+//! ISO/IEC 7816-3 card side on the ESP32-S3: the hardware of the SIM contacts
+//! (the protocol, ATR / PPS / T=0, is the core's T=0 engine).
+//!
+//!  - I/O (C7): one GPIO, open-drain, used for UART TX *and* RX (half duplex,
+//!    8 data bits, even parity, 2 stop bits = 12 etu character frame).  Every
+//!    transmitted byte is also received; the echo is read back and discarded.
+//!  - CLK (C3): input to PCNT; the frequency f is measured after each reset and
+//!    the UART bit rate is set to f * D / F (1 etu = F / (D * f)).
+//!  - RST (C2): GPIO interrupt; RST low = card deactivated / reset.
+//!
+//! While the card works on a command the terminal's work waiting time is kept
+//! with NULL procedure bytes (0x60) from a periodic timer.
+
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError, TryLockError};
+use std::time::Duration;
+
+use esp_idf_svc::hal::pcnt::PcntUnitDriver;
+use esp_idf_svc::hal::delay::Ets;
+use esp_idf_svc::sys::{self, EspError};
+use esp_idf_svc::timer::{EspTaskTimerService, EspTimer};
+use euicc::transport::t0::{T0Error, T0Io};
+
+use crate::config;
+use crate::idf::gpio::{self, EdgeLatch, Mode, Pin, Pull};
+use crate::idf::rtos::{self, TaskHandle};
+use crate::idf::uart::Uart;
+use crate::idf::{pcnt, StepError};
+
+const PIN_IO: Pin = config::IO_GPIO;
+const PIN_CLK: Pin = config::CLK_GPIO;
+const PIN_RST: Pin = config::RST_GPIO;
+
+// ------------------------------------------------------------------ timing
+
+/// F and D of a new session, until a PPS changes them: Fd = 372, Dd = 1
+/// (ISO/IEC 7816-3 7.1).
+const RATE_DEFAULT: Rate = Rate { f: 372, d: 1 };
+/// The clock the timings assume while none was measured: 3.57 MHz, the usual
+/// reader clock.
+const CLK_HZ_ASSUMED: u32 = 3_570_000;
+/// The T=0 character frame: start bit, 8 data bits, parity, and the guard time
+/// of 2 etu (ISO/IEC 7816-3 7.2; the UART's 2 stop bits).
+const CHARACTER_ETU: u32 = 12;
+/// The waiting time integer WI: the default, as the ATR has no TC2
+/// (ISO/IEC 7816-3 10.2).
+const WAITING_INTEGER: u64 = 10;
+/// WWT = 960 * WI * Fi / f (ISO/IEC 7816-3 10.2).
+const WWT_UNIT_CLOCKS: u64 = 960;
+/// NULL procedure bytes are sent every WWT / 4 ...
+const NULLS_PER_WWT: u64 = 4;
+/// ... but at most every 20 ms.
+const NULL_PERIOD_MIN_US: u64 = 20_000;
+/// The NULL procedure byte: the terminal keeps waiting (ISO/IEC 7816-3 10.3.3).
+const NULL_BYTE: u8 = 0x60;
+/// A command header: CLA INS P1 P2 P3 (ISO/IEC 7816-3 10.3.2).
+const HEADER_LEN: usize = 5;
+
+/// The CLK measurement window after RST rises (the ATR is due within 40000
+/// clock cycles of RST, ISO/IEC 7816-3 6.2: 8 ms at 5 MHz).
+const CLK_WINDOW_US: u32 = 1500;
+/// 1.5 ms of a 20 MHz clock (30000 edges) stays below the CLK counter's limit.
+const PCNT_HIGH_LIMIT: i32 = i16::MAX as i32;
+
+/// The bit rate before the first session (each activation sets the rate from
+/// the measured clock).
+const UART_INITIAL_BAUD: u32 = 9600;
+/// The UART driver's receive buffer: a command's data with room to spare.
+const UART_RX_BUFFER: usize = 2048;
+/// Received bytes reach the driver after 2 idle character times.
+const UART_RX_TIMEOUT_CHARACTERS: u8 = 2;
+
+/// A receive polls for bytes this long between checks for a reset while it
+/// waits for the terminal's next command: host requests are served between
+/// the polls, so they are served promptly ...
+const POLL_IDLE_MS: u32 = 4;
+/// ... and this long within a command, or with a deadline.
+const POLL_MS: u32 = 20;
+/// The time a transmission may take beyond its characters.
+const TX_SLACK_MS: u32 = 20;
+/// The wait for the transmitter to finish (before the rate changes, before the
+/// echo of NULL bytes is drained).
+const TX_DONE_WAIT_MS: u32 = 50;
+/// The wait for the echo of NULL bytes.
+const NULL_ECHO_WAIT_MS: u32 = 20;
+/// The chunk the echo of a transmission is read back in.
+const ECHO_CHUNK: usize = 64;
+/// The chunk the echo of NULL bytes is drained in.
+const NULL_ECHO_CHUNK: usize = 16;
+
+/// A wait of `ms`, at least one tick (a read of zero ticks would not wait).
+fn wait_ticks(ms: u32) -> sys::TickType_t {
+    rtos::ms_to_ticks(ms).max(1)
+}
+
+/// F and D: the clock rate conversion and the bit rate adjustment integers
+/// (ISO/IEC 7816-3 7.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Rate {
+    f: u16,
+    d: u8,
+}
+
+impl Rate {
+    /// The UART bit rate at clock `clk_hz`: f * D / F.
+    fn baud(self, clk_hz: u32) -> u32 {
+        (u64::from(clk_hz) * u64::from(self.d) / u64::from(self.f.max(1))) as u32
+    }
+
+    /// One etu in microseconds (at least 1): F / (D * f).
+    fn etu_us(self, clk_hz: u32) -> u32 {
+        ((u64::from(self.f) * 1_000_000 / (u64::from(self.d.max(1)) * u64::from(clk_hz))) as u32).max(1)
+    }
+
+    /// The period of the NULL procedure bytes at clock `clk_hz`: a quarter of
+    /// the work waiting time, but at least [`NULL_PERIOD_MIN_US`].
+    fn null_period_us(self, clk_hz: u32) -> u64 {
+        let wwt_us = WWT_UNIT_CLOCKS * WAITING_INTEGER * u64::from(self.f) * 1_000_000 / u64::from(clk_hz);
+        (wwt_us / NULLS_PER_WWT).max(NULL_PERIOD_MIN_US)
+    }
+}
+
+// ------------------------------------------------------- shared with the ISR
+
+/// State shared with the RST interrupt and the NULL-byte timer.
+struct Shared {
+    /// the card works on a terminal's command: NULL bytes
+    busy: AtomicBool,
+    /// host work between the terminal's commands: NULL bytes once a command
+    /// header has arrived ([`HostWatch`])
+    host_watch: AtomicBool,
+    /// NULL bytes sent whose echo is still to be read back
+    nulls_sent: AtomicU32,
+    /// the period of the NULL-byte timer (from the current F and clock)
+    null_period_us: AtomicU32,
+}
+
+static SHARED: Shared = Shared {
+    busy: AtomicBool::new(false),
+    host_watch: AtomicBool::new(false),
+    nulls_sent: AtomicU32::new(0),
+    null_period_us: AtomicU32::new(NULL_PERIOD_MIN_US as u32),
+};
+
+/// An RST edge since the session started: a warm reset, even one shorter than
+/// the polling of rx / tx (ISO 7816-3 asks for 400 clock cycles only).  Its
+/// interrupt wakes the card task.
+static RST_EDGE: EdgeLatch = EdgeLatch::new();
+/// The UART of the I/O line, installed by [`Sim::new`] (the NULL-byte timer
+/// writes to it too).
+static UART: OnceLock<Uart> = OnceLock::new();
+/// The transmitter: a NULL byte never goes out in the middle of a transmission.
+static TX: Mutex<()> = Mutex::new(());
+/// The NULL-byte timer (an esp_timer task callback), created by [`Sim::new`].
+static NULL_TIMER: Mutex<Option<EspTimer<'static>>> = Mutex::new(None);
+
+/// The CLK frequency measured at the last activation (0: none yet).
+static CLK_HZ: AtomicU32 = AtomicU32::new(0);
+
+/// The CLK frequency measured at the last activation (0: none yet).
+pub(crate) fn clk_hz() -> u32 {
+    CLK_HZ.load(Ordering::Relaxed)
+}
+
+/// RST is high: a terminal session is (or may be) active.
+pub(crate) fn rst_high() -> bool {
+    gpio::is_high(PIN_RST)
+}
+
+/// The transmitter, held while bytes go out (released on drop).
+type TxGuard = MutexGuard<'static, ()>;
+
+/// Take the transmitter, waiting for it.
+fn lock_tx() -> TxGuard {
+    TX.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Take the transmitter if it is free.
+fn try_lock_tx() -> Option<TxGuard> {
+    match TX.try_lock() {
+        Ok(guard) => Some(guard),
+        Err(TryLockError::Poisoned(e)) => Some(e.into_inner()),
+        Err(TryLockError::WouldBlock) => None,
+    }
+}
+
+/// The NULL-byte timer, if [`Sim::new`] made it.
+fn null_timer() -> MutexGuard<'static, Option<EspTimer<'static>>> {
+    NULL_TIMER.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Start the NULL-byte timer with the current period (once it runs, again
+/// changes nothing).
+fn start_null_timer() {
+    if let Some(timer) = null_timer().as_ref() {
+        if !timer.is_scheduled().unwrap_or(false) {
+            let _ = timer.every(Duration::from_micros(SHARED.null_period_us.load(Ordering::Relaxed).into()));
+        }
+    }
+}
+
+fn stop_null_timer() {
+    if let Some(timer) = null_timer().as_ref() {
+        let _ = timer.cancel();
+    }
+}
+
+/// Host work (a USB / BLE / console request, a storage write) between the
+/// terminal's commands: while it runs, the terminal's WWT is kept with NULL
+/// bytes once its next command header has arrived.  Ends on drop.
+pub(crate) struct HostWatch(());
+
+impl HostWatch {
+    pub(crate) fn start() -> HostWatch {
+        SHARED.host_watch.store(true, Ordering::Relaxed);
+        start_null_timer();
+        HostWatch(())
+    }
+}
+
+impl Drop for HostWatch {
+    fn drop(&mut self) {
+        let _tx = lock_tx();
+        stop_null_timer();
+        SHARED.host_watch.store(false, Ordering::Relaxed);
+    }
+}
+
+/// The NULL-byte timer: one NULL byte while the card is busy, or during host
+/// work once a complete command header (and the echo of the NULL bytes sent
+/// so far) has arrived; none once the terminal reset the card.
+fn null_byte_timer() {
+    let Some(_tx) = try_lock_tx() else { return };
+    let Some(&uart) = UART.get() else { return };
+    if !rst_high() || RST_EDGE.is_set() {
+        // reset: the card leaves I/O high (ISO/IEC 7816-3 6.2.2, 6.2.3); the
+        // command in progress is abandoned
+        return;
+    }
+    let watch = SHARED.host_watch.load(Ordering::Relaxed);
+    let buffered = if watch { uart.buffered() } else { 0 };
+    let nulls = SHARED.nulls_sent.load(Ordering::Relaxed) as usize;
+    if SHARED.busy.load(Ordering::Relaxed) || (watch && buffered >= HEADER_LEN + nulls) {
+        uart.write(&[NULL_BYTE]);
+        SHARED.nulls_sent.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+// ------------------------------------------------------------------ set-up
+
+/// A driver call of the SIM contacts' set-up failed.
+pub(crate) type SetupError = StepError;
+
+/// RST: an input with pull-down and an interrupt on both edges (any edge while
+/// a session runs means it was reset), which wakes the card task.
+fn setup_rst() -> Result<(), SetupError> {
+    gpio::configure(PIN_RST, Mode::Input, Pull::Down, true).map_err(|e| StepError { step: "RST gpio_config", ..e })?;
+    RST_EDGE.listen(PIN_RST, TaskHandle::current()).map_err(|e| StepError { step: "RST ISR", ..e })
+}
+
+/// CLK: a PCNT unit counting its rising edges.
+fn setup_clk_counter() -> Result<PcntUnitDriver<'static>, SetupError> {
+    pcnt::edge_counter(PIN_CLK, PCNT_HIGH_LIMIT).map_err(|error| StepError { step: "CLK counter", error })
+}
+
+/// The NULL-byte timer (an esp_timer task callback).
+fn setup_null_timer() -> Result<(), SetupError> {
+    let step = |error: EspError| StepError { step: "NULL-byte timer", error };
+    let timer = EspTaskTimerService::new().and_then(|service| service.timer(null_byte_timer)).map_err(step)?;
+    *null_timer() = Some(timer);
+    Ok(())
+}
+
+// ------------------------------------------------------------------ the contacts
+
+/// The SIM contacts.
+pub(crate) struct Sim {
+    uart: Uart,
+    clk_counter: PcntUnitDriver<'static>,
+    /// the session's CLK frequency (0 before the first one)
+    clk_hz: u32,
+    rate: Rate,
+}
+
+impl Sim {
+    /// Set up the pins, the UART, the CLK counter and the NULL timer.  Call
+    /// from the card task: it receives the RST notifications.
+    pub(crate) fn new() -> Result<Sim, SetupError> {
+        setup_rst()?;
+        let uart =
+            Uart::install_one_wire(config::UART_NUM, PIN_IO, UART_INITIAL_BAUD, UART_RX_BUFFER, UART_RX_TIMEOUT_CHARACTERS)?;
+        let _ = UART.set(uart);
+        let clk_counter = setup_clk_counter()?;
+        setup_null_timer()?;
+        log::info!(target: "iso7816", "card interface ready: IO=GPIO{PIN_IO} CLK=GPIO{PIN_CLK} RST=GPIO{PIN_RST}");
+        Ok(Sim { uart, clk_counter, clk_hz: 0, rate: RATE_DEFAULT })
+    }
+
+    pub(crate) fn rst_high(&self) -> bool {
+        rst_high()
+    }
+
+    /// From now on, an RST edge counts as a reset of the session.  Called once RST
+    /// is seen high (the wake-up for the activating edge comes from its interrupt,
+    /// so that edge is already latched and is cleared here).
+    pub(crate) fn clear_rst_edge(&self) {
+        RST_EDGE.clear();
+    }
+
+    /// An RST edge since [`Sim::clear_rst_edge`].
+    pub(crate) fn rst_edge(&self) -> bool {
+        RST_EDGE.is_set()
+    }
+
+    /// Wait for an RST edge (or a wake-up of the card task), at most `ms`.
+    pub(crate) fn wait_rst_edge(&self, ms: u32) {
+        rtos::wait_notification(wait_ticks(ms));
+    }
+
+    /// The CLK frequency over 1.5 ms (or the fixed one of the build).
+    pub(crate) fn measure_clk(&self) -> u32 {
+        if let Some(hz) = config::FIXED_CLK_HZ {
+            return hz;
+        }
+        let _ = self.clk_counter.clear_count();
+        let start = rtos::now_us();
+        Ets::delay_us(CLK_WINDOW_US);
+        let count = self.clk_counter.get_count().unwrap_or(0);
+        let end = rtos::now_us();
+        if end <= start {
+            return 0;
+        }
+        (i64::from(count) * 1_000_000 / (end - start)) as u32
+    }
+
+    /// The clock the timings are computed for.
+    fn timing_clk_hz(&self) -> u32 {
+        if self.clk_hz != 0 {
+            self.clk_hz
+        } else {
+            CLK_HZ_ASSUMED
+        }
+    }
+
+    fn null_period_us(&self) -> u64 {
+        self.rate.null_period_us(self.timing_clk_hz())
+    }
+
+    fn apply_rate(&self) {
+        let period = u32::try_from(self.null_period_us()).unwrap_or(u32::MAX);
+        SHARED.null_period_us.store(period, Ordering::Relaxed);
+        self.uart.set_baudrate(self.rate.baud(self.clk_hz));
+    }
+
+    /// A new session: F = 372, D = 1 at the measured clock, the input flushed.
+    pub(crate) fn start_session(&mut self, clk_hz: u32) {
+        self.clk_hz = clk_hz;
+        self.rate = RATE_DEFAULT;
+        self.apply_rate();
+        self.uart.flush_input();
+        SHARED.nulls_sent.store(0, Ordering::Relaxed);
+        // the RST latch is not cleared here: it was when RST was seen high, and a
+        // pulse during the CLK measurement must end this session
+        CLK_HZ.store(clk_hz, Ordering::Relaxed);
+    }
+
+    /// RST is low now, or went through an edge since the session started.
+    fn reset_seen(&self) -> bool {
+        !self.rst_high() || RST_EDGE.is_set()
+    }
+
+    /// Discard the echo of the NULL procedure bytes the timer sent.
+    fn drain_nulls(&self) {
+        if SHARED.nulls_sent.load(Ordering::Relaxed) == 0 {
+            return;
+        }
+        self.uart.wait_tx_done(wait_ticks(TX_DONE_WAIT_MS));
+        let mut echo = [0u8; NULL_ECHO_CHUNK];
+        loop {
+            let left = SHARED.nulls_sent.load(Ordering::Relaxed) as usize;
+            if left == 0 {
+                break;
+            }
+            let n = self.uart.read(&mut echo[..left.min(NULL_ECHO_CHUNK)], wait_ticks(NULL_ECHO_WAIT_MS));
+            if n == 0 {
+                break;
+            }
+            SHARED.nulls_sent.fetch_sub(n as u32, Ordering::Relaxed);
+        }
+        SHARED.nulls_sent.store(0, Ordering::Relaxed);
+    }
+
+    /// Receive `buf.len()` bytes (RST low: [`T0Error::Reset`]).  No timeout:
+    /// wait for the terminal's next command, calling `idle` while nothing
+    /// arrives (host requests, storage).
+    fn receive_bytes(&self, buf: &mut [u8], timeout_ms: Option<u32>, idle: &mut dyn FnMut()) -> Result<(), T0Error> {
+        let mut got = 0;
+        let deadline = timeout_ms.map(|ms| rtos::now_us() + i64::from(ms) * 1000);
+        while got < buf.len() {
+            if self.reset_seen() {
+                return Err(T0Error::Reset);
+            }
+            let poll_ms = if got > 0 || deadline.is_some() { POLL_MS } else { POLL_IDLE_MS };
+            let n = self.uart.read(&mut buf[got..], wait_ticks(poll_ms));
+            if n > 0 {
+                got += n;
+                continue;
+            }
+            match deadline {
+                // a reset during the wait is a reset, not a timeout
+                Some(deadline) if rtos::now_us() > deadline => {
+                    return Err(if self.reset_seen() { T0Error::Reset } else { T0Error::Timeout });
+                }
+                Some(_) => {}
+                None if got == 0 => idle(), // idle between commands: background work
+                None => {}
+            }
+        }
+        // a reset during the read that completed the bytes: they belong to an
+        // abandoned command
+        if self.reset_seen() {
+            return Err(T0Error::Reset);
+        }
+        Ok(())
+    }
+
+    fn transmit(&self, bytes: &[u8]) -> Result<(), T0Error> {
+        if self.reset_seen() {
+            return Err(T0Error::Reset);
+        }
+        self.drain_nulls();
+        let frame_ms =
+            (bytes.len() as u32 * CHARACTER_ETU * self.rate.etu_us(self.timing_clk_hz()) / 1000) + TX_SLACK_MS;
+        {
+            let _tx = lock_tx();
+            // again, as the NULL-byte timer does: RST may have fallen while the echo
+            // was drained or the transmitter was awaited, and a response to the
+            // abandoned command must not go out during the reset
+            if self.reset_seen() {
+                return Err(T0Error::Reset);
+            }
+            self.uart.write(bytes);
+            self.uart.wait_tx_done(wait_ticks(frame_ms));
+        }
+        // read back our own echo
+        let mut echo = [0u8; ECHO_CHUNK];
+        let mut left = bytes.len();
+        while left > 0 {
+            let n = self.uart.read(&mut echo[..left.min(ECHO_CHUNK)], wait_ticks(frame_ms));
+            if n == 0 {
+                log::warn!(target: "iso7816", "missing echo ({left} bytes) - check I/O wiring");
+                break;
+            }
+            left -= n;
+        }
+        Ok(())
+    }
+}
+
+/// The SIM contacts as the T=0 engine's byte transport.
+impl T0Io for Sim {
+    fn receive(&mut self, buf: &mut [u8], timeout_ms: u32) -> Result<(), T0Error> {
+        self.receive_bytes(buf, Some(timeout_ms), &mut || {})
+    }
+
+    fn send(&mut self, bytes: &[u8]) -> Result<(), T0Error> {
+        self.transmit(bytes)
+    }
+
+    /// The new F and D after a PPS.
+    fn set_rate(&mut self, f: u16, d: u8) {
+        self.uart.wait_tx_done(wait_ticks(TX_DONE_WAIT_MS));
+        self.rate = Rate { f, d };
+        self.apply_rate();
+    }
+
+    /// The card works on a command: keep the terminal waiting with NULL bytes.
+    fn set_busy(&mut self, busy: bool) {
+        if busy {
+            SHARED.busy.store(true, Ordering::Relaxed);
+            start_null_timer();
+        } else {
+            let _tx = lock_tx();
+            SHARED.busy.store(false, Ordering::Relaxed);
+            stop_null_timer();
+        }
+    }
+
+    fn wait_command(&mut self, idle: &mut dyn FnMut()) -> Result<u8, T0Error> {
+        let mut first = [0u8; 1];
+        self.receive_bytes(&mut first, None, idle)?;
+        Ok(first[0])
+    }
+}

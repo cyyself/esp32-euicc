@@ -1,0 +1,22 @@
+begin | ok
+put 0 ci ci0.der 0 470 | ok
+put 0 eum eum0.der 0 500 | ok
+put 0 eum eum0.der 500 82 | ok
+put 0 euicc eu0.der 0 500 | ok
+put 0 euicc eu0.der 500 29 | ok
+sk 0 b77c6f84b3bbe8afb75ff3fa3e7b63e242ba2fc206078678691209d6173e4fbd | ok
+put 1 ci ci1.der 0 470 | ok
+put 1 eum eum1.der 0 500 | ok
+put 1 eum eum1.der 500 82 | ok
+put 1 euicc eu1.der 0 500 | ok
+put 1 euicc eu1.der 500 29 | ok
+sk 1 12f1f8148dba68ce788474a421d3da370d5178b7553ce87951f69d1ff412f1a7 | ok
+put 2 ci ci2.der 0 469 | ok
+put 2 eum eum2.der 0 500 | ok
+put 2 eum eum2.der 500 83 | ok
+put 2 euicc eu2.der 0 500 | ok
+put 2 euicc eu2.der 500 30 | ok
+sk 2 0ebabe7baf3e1bbcf3caec31a262200654adfea4b85f18fc11a4eb42cd20e0fc | ok
+commit | ok
+eid 89999000000000000219902444859876 custom | ok
+blob idn.bin | ok

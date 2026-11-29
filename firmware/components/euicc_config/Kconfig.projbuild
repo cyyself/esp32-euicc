@@ -1,0 +1,203 @@
+# The build options of the firmware (firmware/src/config.rs reads them).  Every
+# option that has a value is always defined: config.rs reads it as a constant.
+# Set them in firmware/sdkconfig.defaults (CONFIG_EUICC_...=), or with menuconfig
+# on the build directory esp-idf-sys generates.
+menu "ESP32 eUICC"
+
+    config EUICC_IO_GPIO
+        int "SIM I/O (C7) GPIO"
+        default 4
+        help
+            Bidirectional data line.  Used as open-drain; the terminal provides
+            the pull-up.  ESP32-S3 I/Os are 3.3 V only: never connect a 5 V
+            (class A) terminal directly.
+
+    config EUICC_CLK_GPIO
+        int "SIM CLK (C3) GPIO"
+        default 5
+
+    config EUICC_RST_GPIO
+        int "SIM RST (C2) GPIO"
+        default 6
+
+    config EUICC_UART_NUM
+        int "UART used for the SIM I/O line"
+        default 1
+        range 1 2
+
+    config EUICC_TA1
+        hex "ATR TA1 (maximum Fi/Di offered)"
+        default 0x96
+        range 0x01 0xff
+        help
+            0x11 = F 372 / D 1 (no speed enhancement), 0x94 = F 512 / D 8,
+            0x95 = F 512 / D 16, 0x96 = F 512 / D 32.  The terminal selects the
+            speed with PPS; lower it if your reader has trouble.
+
+    config EUICC_CLASS_IND
+        hex "ATR T=15 TA (clock stop / voltage class)"
+        default 0x02
+        range 0x01 0xff
+        help
+            Bits 6-1: supported classes (1 = A 5V, 2 = B 3V, 4 = C 1.8V).
+            0x02 = class B only (direct wiring to a 3.3 V ESP32).  Use 0x06
+            (B and C) only with a proper 1.8 V level translator.
+
+    config EUICC_UICC_CHAR
+        hex "UICC characteristics byte in the MF FCP"
+        default 0x20
+        range 0x00 0xff
+
+    config EUICC_FIXED_CLK_HZ
+        int "Fixed CLK frequency in Hz (0 = measure with PCNT)"
+        default 0
+
+    config EUICC_DEFAULT_SMDP
+        string "Initial default SM-DP+ address"
+        default ""
+
+    config EUICC_ARAM_HASHES
+        string "ARA-M: allowed Android app certificate hashes"
+        default "*,community"
+        help
+            Comma separated SHA-1 (or SHA-256) hashes of the signing
+            certificates of the Android apps that may access the card through
+            OMAPI / carrier privileges when it is used in a phone's SIM slot,
+            e.g. phone-side LPA apps (NekokoLPA2 shows its hashes under
+            "About ARA-M"; or: apksigner verify --print-certs app.apk).
+            Each hash gets a carrier-privilege rule and an OMAPI rule for
+            all card applications.  The entry "*" adds an OMAPI rule for all
+            apps on the ISD-R only (Android's carrier privileges need the
+            exact hash); "community" the signing keys of the Android LPA
+            apps for removable eUICCs: EasyEUICC / JMP SIM Manager,
+            NekokoLPA / NekokoLPA2 (Community, Standard, M), ESTKme and
+            eSIM.me (the list is in the README).  Can also be set at run
+            time with the console command "aram <hash,...>".
+
+    config EUICC_USB_CCID
+        bool "USB CCID smart-card reader on the native USB port"
+        default y
+        help
+            The ESP32-S3 enumerates as a CCID reader with the eUICC inserted
+            (GPIO19/20).  Use a board whose console is on UART0 (the USB-UART
+            bridge port); the native USB port is taken by the reader.
+
+    config EUICC_USB_VID
+        hex "USB vendor ID"
+        default 0x303A
+        range 0x0001 0xffff
+
+    config EUICC_USB_PID
+        hex "USB product ID"
+        default 0x8150
+        range 0x0000 0xffff
+        help
+            Placeholder product ID under Espressif's VID for development.
+            Use an ID allocated to you for anything you distribute.
+
+    config EUICC_BLE
+        bool "BLE management"
+        depends on BT_NIMBLE_ENABLED && BT_NIMBLE_EXT_ADV
+        default y
+        help
+            Manage the eUICC over Bluetooth LE with the protocols NekokoLPA2
+            speaks: 9eSIM and BLE-eSIM (Linklan) on the Nordic UART service,
+            ESTKme and ESTKme RED, and BeeSIM.  Up to 4 of them are advertised
+            at the same time, each as its own BLE device (needs
+            BT_NIMBLE_EXT_ADV with 4 instances).  Protocols, names and
+            passwords can be changed on the serial console ("ble ..."); by
+            default they come from the hardware (see EUICC_BLE_PROTOCOL).
+
+    choice EUICC_BLE_PROTOCOL
+        prompt "Default BLE protocol"
+        default EUICC_BLE_PROTO_LINKLAN
+        help
+            The protocol advertised unless others are set on the console
+            ("ble protocol linklan,9esim,...": up to 4, the first keeps the
+            board's public address).
+
+            BLE-eSIM: advertised as "BLE-eSIM-ESP32-" + 6 hex digits of the BT
+            address, which NekokoLPA2 lists.  Default password: 6 digits
+            derived from the chip's eFuse unique ID, shown by "ble" on the
+            console.  Sessions are encrypted (AES-CCM).
+
+            9eSIM: advertised as "9eSIM" + 6 hex digits of the BT address, the
+            only form NekokoLPA2 lists (and the only 9eSIM name "ble name"
+            takes).  Default password: the 6 digits reversed.  No encryption.
+
+            ESTKme, ESTKme RED, BeeSIM: "ESTKme-ESP32-", "ESTKme RED ESP32-",
+            "BeeSIM-ESP32-" + 6 hex digits.  These protocols have no password
+            and no encryption: anyone in range can manage the eUICC while one
+            is advertised.
+
+        config EUICC_BLE_PROTO_LINKLAN
+            bool "BLE-eSIM (Linklan)"
+        config EUICC_BLE_PROTO_9ESIM
+            bool "9eSIM"
+        config EUICC_BLE_PROTO_ESTK
+            bool "ESTKme (no password)"
+        config EUICC_BLE_PROTO_ESTK_RED
+            bool "ESTKme RED (no password)"
+        config EUICC_BLE_PROTO_BEESIM
+            bool "BeeSIM (no password)"
+    endchoice
+
+    config EUICC_BLE_TX_POWER
+        int "Default BLE transmit power (dBm)"
+        default -24
+        range -24 20
+        help
+            Used unless one is set ("ble txpower" on the console, or the SIM
+            Toolkit menu).  The ESP32-S3 levels are -24 to +18 in steps of 3,
+            and +20; other values are rounded down to a level.  The lowest
+            level is enough for a phone next to the card and keeps the card
+            from being seen far away.
+
+    config EUICC_STK_MENU
+        bool "SIM Toolkit menu for the phone"
+        default y
+        help
+            A SIM Toolkit menu ("SIM Applications" / "SIM Toolkit" on the
+            phone that uses the card through its SIM contacts): switch the
+            enabled profile, and with BLE management turn Bluetooth on/off,
+            show its name and password, or set a new password.
+
+    config EUICC_DUMMY_PROFILE
+        bool "Dummy profile while no profile is enabled"
+        depends on EUICC_STK_MENU
+        default y
+        help
+            While no profile is enabled (and the SIM Toolkit menu is on), the
+            card presents a built-in dummy profile: a USIM that no network
+            knows (ICCID 89999... and IMSI 001 01 ... derived from the MAC;
+            a test network on PLMN 001/01 rejects it as an unknown subscriber).
+            Phones only offer a SIM Toolkit menu when they find a USIM, so
+            this keeps the menu reachable on an empty card.  Without it the
+            phone shows "No SIM".  It is not an installed profile: LPAs do
+            not list it.
+
+    config EUICC_PIN_COUNTER_FIRST
+        bool "Spend a PIN attempt in flash before comparing it"
+        default n
+        help
+            VERIFY / CHANGE / DISABLE / ENABLE PIN and UNBLOCK PIN decrement the
+            retry counter and write it to flash before the value is compared,
+            and restore it when the value matches.  A power cut at any moment
+            then never gives a wrong attempt back, whatever can be observed of
+            the card (current, timing).  The cost is one flash write per PIN
+            command.  Off: only a wrong attempt is written, before the answer
+            (a cut during the comparison or the write keeps the attempt).
+
+    config EUICC_SELFTEST_AT_BOOT
+        bool "Run the self test at boot"
+        default n
+        help
+            Runs the core self test (crypto, SAIP, APDUs, storage) at boot,
+            e.g. for QEMU.  The same test is available with the console
+            command 'selftest'.
+
+    config EUICC_ROOT_SMDS
+        string "Root SM-DS address"
+        default "lpa.ds.gsma.com"
+
+endmenu

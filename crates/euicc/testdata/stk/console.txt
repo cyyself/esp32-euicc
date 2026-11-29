@@ -1,0 +1,105 @@
+# made by gen_vectors.py with the C core: console
+# since edited: the 9eSIM names are "9eSIM" + 6 hex digits (the default 9eSIM000000, "ble name 9eSIMABCDEF")
+erase
+config stk=3 dummy=1
+init
+con id => MAC 28:84:85:86:85:58\nidentity: SGP.26 test identity (built in)\nEID 89049032123451234512345678901235\nset 0: NIST P-256, CI F54172BDF98A95D65CBEB88A38A1C11D800A85C3, eUICC certificate SHA-256 723E1EAB4EF8F5C3...\nset 1: brainpoolP256r1, CI C0BC70BA36929D43B467FF57570530E57AB8FCD8, eUICC certificate SHA-256 8CB8371286DCCC63...\nOK\n
+con eid => EID 89049032123451234512345678901235\n
+con aram => ARA-M rules: '*,community' ('*' = all apps, 'community' = the LPA apps' keys: EasyEUICC, NekokoLPA, ESTKme, eSIM.me)\n
+con ID => 
+con foo => 
+con  => 
+con prov => 
+con ble	 => 
+con eid  => 
+con aram x => 
+con stk   => ERR usage: stk [on|off]\n
+con stk x => ERR usage: stk [on|off]\n
+con stk => menu on\nitems "Switch profile" "Bluetooth"\ndummy presented (no profile enabled)\ndummy-iccid 8999954970753039994\ndummy-imsi 001019197852989\nOK\n
+con stk off => menu off\nitems "Switch profile" "Bluetooth"\ndummy off (the menu is off)\ndummy-iccid 8999954970753039994\ndummy-imsi 001019197852989\nOK\n
+con stk => menu off\nitems "Switch profile" "Bluetooth"\ndummy off (the menu is off)\ndummy-iccid 8999954970753039994\ndummy-imsi 001019197852989\nOK\n
+con stk on => menu on\nitems "Switch profile" "Bluetooth"\ndummy presented (no profile enabled)\ndummy-iccid 8999954970753039994\ndummy-imsi 001019197852989\nOK\n
+con stk on => menu on\nitems "Switch profile" "Bluetooth"\ndummy presented (no profile enabled)\ndummy-iccid 8999954970753039994\ndummy-imsi 001019197852989\nOK\n
+con ble => state on\ntxpower -24 dBm (default)\nprotocol 9esim (default)\nname 9eSIM000000 (default, from the BT address)\npassword 000000 (default: the name's last 6 digits reversed)\nOK\n
+con ble on => state on\ntxpower -24 dBm (default)\nprotocol 9esim (default)\nname 9eSIM000000 (default, from the BT address)\npassword 000000 (default: the name's last 6 digits reversed)\nOK\n
+con ble off => state off\ntxpower -24 dBm (default)\nprotocol 9esim (default)\nname 9eSIM000000 (default, from the BT address)\npassword 000000 (default: the name's last 6 digits reversed)\nOK\n
+con ble off => state off\ntxpower -24 dBm (default)\nprotocol 9esim (default)\nname 9eSIM000000 (default, from the BT address)\npassword 000000 (default: the name's last 6 digits reversed)\nOK\n
+con ble on => state on\ntxpower -24 dBm (default)\nprotocol 9esim (default)\nname 9eSIM000000 (default, from the BT address)\npassword 000000 (default: the name's last 6 digits reversed)\nOK\n
+con ble foo => ERR usage: ble [on|off] [txpower <dBm>|-] [protocol <p>[,<p>...]|-] [name [<p>] <name>|-] [password [<p>] <pw>|-]; p: 9esim linklan estk estkred beesim\n
+con ble protocol => ERR usage: ble [on|off] [txpower <dBm>|-] [protocol <p>[,<p>...]|-] [name [<p>] <name>|-] [password [<p>] <pw>|-]; p: 9esim linklan estk estkred beesim\n
+con ble protocol linklan,estk => state on\ntxpower -24 dBm (default)\nprotocol linklan,estk\nname BLE-eSIM-ESP32-000000 (default, from the BT address)\npassword 237629 (default, from the MAC: the chip has no unique ID, set one)\nestk.name ESTKme-ESP32-000000 (default, from the BT address)\nestk.password none (ESTKme has no authentication: anyone in range can use it)\nOK\n
+con ble => state on\ntxpower -24 dBm (default)\nprotocol linklan,estk\nname BLE-eSIM-ESP32-000000 (default, from the BT address)\npassword 237629 (default, from the MAC: the chip has no unique ID, set one)\nestk.name ESTKme-ESP32-000000 (default, from the BT address)\nestk.password none (ESTKme has no authentication: anyone in range can use it)\nOK\n
+con ble protocol nfc => ERR protocol: 9esim, linklan, estk, estkred or beesim, several separated by ','\n
+con ble protocol 9esim,9esim => ERR protocol: each one once\n
+con ble protocol - => state on\ntxpower -24 dBm (default)\nprotocol 9esim (default)\nname 9eSIM000000 (default, from the BT address)\npassword 000000 (default: the name's last 6 digits reversed)\nOK\n
+con ble => state on\ntxpower -24 dBm (default)\nprotocol 9esim (default)\nname 9eSIM000000 (default, from the BT address)\npassword 000000 (default: the name's last 6 digits reversed)\nOK\n
+con ble name foo => ERR 9eSIM name: 9eSIM and 6 hex digits (9eSIM1A2B3C), the only 9eSIM names NekokoLPA2 lists\n
+con ble name 9eSIMABCDEF => state on\ntxpower -24 dBm (default)\nprotocol 9esim (default)\nname 9eSIMABCDEF\npassword FEDCBA (default: the name's last 6 digits reversed)\nOK\n
+con ble name linklan My Card => state on\ntxpower -24 dBm (default)\nprotocol 9esim (default)\nname 9eSIMABCDEF\npassword FEDCBA (default: the name's last 6 digits reversed)\nOK\n
+con ble name nonproto x => ERR 9eSIM name: 9eSIM and 6 hex digits (9eSIM1A2B3C), the only 9eSIM names NekokoLPA2 lists\n
+con ble name estk Estk Box => state on\ntxpower -24 dBm (default)\nprotocol 9esim (default)\nname 9eSIMABCDEF\npassword FEDCBA (default: the name's last 6 digits reversed)\nOK\n
+con ble => state on\ntxpower -24 dBm (default)\nprotocol 9esim (default)\nname 9eSIMABCDEF\npassword FEDCBA (default: the name's last 6 digits reversed)\nOK\n
+con ble password 1234 => ERR 9eSIM password: 6 hex digits\n
+con ble password abcdef => state on\ntxpower -24 dBm (default)\nprotocol 9esim (default)\nname 9eSIMABCDEF\npassword ABCDEF\nOK\n
+con ble password linklan abcd1234 => state on\ntxpower -24 dBm (default)\nprotocol 9esim (default)\nname 9eSIMABCDEF\npassword ABCDEF\nOK\n
+con ble password linklan abc => ERR password: 4 to 32 printable characters, no spaces\n
+con ble password estk x => ERR ESTKme has no password (the protocol has no authentication)\n
+con ble password beesim => ERR 9eSIM password: 6 hex digits\n
+con ble => state on\ntxpower -24 dBm (default)\nprotocol 9esim (default)\nname 9eSIMABCDEF\npassword ABCDEF\nOK\n
+con ble name - => state on\ntxpower -24 dBm (default)\nprotocol 9esim (default)\nname 9eSIM000000 (default, from the BT address)\npassword ABCDEF\nOK\n
+con ble password - => state on\ntxpower -24 dBm (default)\nprotocol 9esim (default)\nname 9eSIM000000 (default, from the BT address)\npassword 000000 (default: the name's last 6 digits reversed)\nOK\n
+con ble password linklan - => state on\ntxpower -24 dBm (default)\nprotocol 9esim (default)\nname 9eSIM000000 (default, from the BT address)\npassword 000000 (default: the name's last 6 digits reversed)\nOK\n
+con ble name estk - => state on\ntxpower -24 dBm (default)\nprotocol 9esim (default)\nname 9eSIM000000 (default, from the BT address)\npassword 000000 (default: the name's last 6 digits reversed)\nOK\n
+con ble name linklan - => state on\ntxpower -24 dBm (default)\nprotocol 9esim (default)\nname 9eSIM000000 (default, from the BT address)\npassword 000000 (default: the name's last 6 digits reversed)\nOK\n
+con ble protocol beesim,estkred => state on\ntxpower -24 dBm (default)\nprotocol beesim,estkred\nname BeeSIM-ESP32-000000 (default, from the BT address)\npassword none (BeeSIM has no authentication: anyone in range can use it)\nestkred.name ESTKme RED ESP32-000000 (default, from the BT address)\nestkred.password none (ESTKme RED has no authentication: anyone in range can use it)\nOK\n
+con ble => state on\ntxpower -24 dBm (default)\nprotocol beesim,estkred\nname BeeSIM-ESP32-000000 (default, from the BT address)\npassword none (BeeSIM has no authentication: anyone in range can use it)\nestkred.name ESTKme RED ESP32-000000 (default, from the BT address)\nestkred.password none (ESTKme RED has no authentication: anyone in range can use it)\nOK\n
+con ble protocol - => state on\ntxpower -24 dBm (default)\nprotocol 9esim (default)\nname 9eSIM000000 (default, from the BT address)\npassword 000000 (default: the name's last 6 digits reversed)\nOK\n
+con ble txpower 3 => state on\ntxpower +3 dBm\nprotocol 9esim (default)\nname 9eSIM000000 (default, from the BT address)\npassword 000000 (default: the name's last 6 digits reversed)\nOK\n
+con ble txpower 4 => ERR txpower: one of -24 -21 -18 -15 -12 -9 -6 -3 0 3 6 9 12 15 18 20 or -\n
+con ble txpower - => state on\ntxpower -24 dBm (default)\nprotocol 9esim (default)\nname 9eSIM000000 (default, from the BT address)\npassword 000000 (default: the name's last 6 digits reversed)\nOK\n
+con ble txpower => ERR usage: ble [on|off] [txpower <dBm>|-] [protocol <p>[,<p>...]|-] [name [<p>] <name>|-] [password [<p>] <pw>|-]; p: 9esim linklan estk estkred beesim\n
+con ble => state on\ntxpower -24 dBm (default)\nprotocol 9esim (default)\nname 9eSIM000000 (default, from the BT address)\npassword 000000 (default: the name's last 6 digits reversed)\nOK\n
+# provisioning: the console side (the identity checks are identity.rs's)
+con prov put 0 ci 3082 => ERR no provisioning in progress (prov begin)\n
+con prov commit => ERR no provisioning in progress (prov begin)\n
+con prov begin => OK\n
+con prov put 0 ci zz => ERR bad hex data (at most 600 bytes per line)\n
+con prov put 0 ci 308 => ERR bad hex data (at most 600 bytes per line)\n
+con prov put 0 ci 308201230000000000000000000000000000000000000000 => OK\n
+con prov put 0 ci 3082 zz => OK\n
+con prov put 0 xx 00 => ERR field must be ci, eum, euicc or sk\n
+con prov put 9 ci 00 => ERR set must be 0..3\n
+con prov put 0 eum 3082 => OK\n
+con prov put 0 euicc 3082 => OK\n
+con prov put 0 sk 0011 => ERR private key must be 32 bytes\n
+con prov put 0 sk 1111111111111111111111111111111111111111111111111111111111111111 => OK\n
+con prov put 0 sk 111111111111111111111111111111111111111111111111111111111111111111 => ERR private key must be 32 bytes\n
+con prov put 1 ci => ERR field must be ci, eum, euicc or sk\n
+con prov put 0 ci 00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 => ERR bad hex data (at most 600 bytes per line)\n
+con prov put 0 ci 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 => OK\n
+con prov put x ci 00 => ERR usage: prov begin|put|keygen|commit|abort|default\n
+con prov put 0 => ERR usage: prov begin|put|keygen|commit|abort|default\n
+con prov keygen 0 foo => ERR curve must be nist or brp\n
+con prov keygen 9 nist => ERR set must be 0..3\n
+con prov keygen 0 => ERR usage: prov begin|put|keygen|commit|abort|default\n
+con prov keygenx => ERR usage: prov begin|put|keygen|commit|abort|default\n
+con prov foo => ERR usage: prov begin|put|keygen|commit|abort|default\n
+con prov commit => ERR set 0: CI certificate does not parse\n
+con prov abort => OK\n
+con prov commit => ERR no provisioning in progress (prov begin)\n
+con prov default => MAC 28:84:85:86:85:58\nidentity: SGP.26 test identity (built in)\nEID 89049032123451234512345678901235\nset 0: NIST P-256, CI F54172BDF98A95D65CBEB88A38A1C11D800A85C3, eUICC certificate SHA-256 723E1EAB4EF8F5C3...\nset 1: brainpoolP256r1, CI C0BC70BA36929D43B467FF57570530E57AB8FCD8, eUICC certificate SHA-256 8CB8371286DCCC63...\nOK\n
+con prov begin => OK\n
+con prov put 1 ci 3082 => OK\n
+con prov commit => ERR sets must be numbered from 0 without gaps\n
+con prov abort => OK\n
+con prov begin => OK\n
+[rnd 6] con prov keygen 1 nist => PUB 04A417F23F039852DF17151B0AB8F18AD3E2B59B7E061DC3551A358EBCAA083157F53BC73199E3101A4C4154BF86A03CC9C2CD83917A7F846077EB0CDDD9724CF7\nOK\n
+[rnd 6] con prov keygen 1 brp => PUB 04450B01713CA664EA5AB9C196E00275516308B2CC9311E8671E0A15E498FA5458183ED789E87532549AA03EC80CF8A9CBB8B17BEE47686391E04CF27E2F992A23\nOK\n
+con prov abort => OK\n
+# ARA-M rules stored at run time
+W aram 324132464138373842433743333335344332434638323933354135393435413345444145344146412C2A
+restart
+con aram => ARA-M rules: '2A2FA878BC7C3354C2CF82935A5945A3EDAE4AFA,*' ('*' = all apps, 'community' = the LPA apps' keys: EasyEUICC, NekokoLPA, ESTKme, eSIM.me)\n
+con eid => EID 89049032123451234512345678901235\n
+con id => MAC 28:84:85:86:85:58\nidentity: SGP.26 test identity (built in)\nEID 89049032123451234512345678901235\nset 0: NIST P-256, CI F54172BDF98A95D65CBEB88A38A1C11D800A85C3, eUICC certificate SHA-256 723E1EAB4EF8F5C3...\nset 1: brainpoolP256r1, CI C0BC70BA36929D43B467FF57570530E57AB8FCD8, eUICC certificate SHA-256 8CB8371286DCCC63...\nOK\n
+con stk => menu on\nitems "Switch profile" "Bluetooth"\ndummy presented (no profile enabled)\ndummy-iccid 8999954970753039994\ndummy-imsi 001019197852989\nOK\n

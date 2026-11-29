@@ -1,0 +1,156 @@
+identity builtin
+image -
+certs dpauth_nist.der dppb_nist.der dpauth_brp.der dppb_brp.der n_1.der n_5.der n_5nm.der n_128.der n_12345.der n_777.der
+# 1: no CRL in the request -> 2
+load fmt_01.der bf3503810102 - 0000000000
+# 2: an empty SEQUENCE -> 2
+load fmt_02.der bf3503810102 - 0000000000
+# 3: an empty [0] -> 2
+load fmt_03.der bf3503810102 - 0000000000
+# 4: outer tag 31 -> 2
+load fmt_04.der bf3503810102 - 0000000000
+# 5: an element after the signature -> 2
+load fmt_05.der bf3503810102 - 0000000000
+# 6: signature BIT STRING with unused bits -> 2
+load fmt_06.der bf3503810102 - 0000000000
+# 7: signatureAlgorithm not a SEQUENCE -> 2
+load fmt_07.der bf3503810102 - 0000000000
+# 8: no version: ok -> []
+load fmt_08.der bf3502a000 a38a9ee25c56c7ef94ce66641aafafcc2be67abb7fd0dad70876d073e48d1264 0000100000
+# 9: two versions: ok -> []
+load fmt_09.der bf3502a000 451c01f2436dc972da59908841cb81527463eb7a3f45ccf683b3d76f195efb00 0000011000
+# 10: signature not a SEQUENCE -> 2
+load fmt_10.der bf3503810102 451c01f2436dc972da59908841cb81527463eb7a3f45ccf683b3d76f195efb00 0000011000
+# 11: issuer not a SEQUENCE -> 2
+load fmt_11.der bf3503810102 451c01f2436dc972da59908841cb81527463eb7a3f45ccf683b3d76f195efb00 0000011000
+# 12: thisUpdate GeneralizedTime: ok -> []
+load fmt_12.der bf3502a000 91899851d14c0f81ff1c560266c2ad8af05c6995e50fafb725b630b71d9cc621 0000000100
+# 13: thisUpdate of another type -> 2
+load fmt_13.der bf3503810102 91899851d14c0f81ff1c560266c2ad8af05c6995e50fafb725b630b71d9cc621 0000000100
+# 14: no nextUpdate: ok -> []
+load fmt_14.der bf3502a000 8709b384d1e80a9c2fda5a1ba011ee224f1d45de255aff0ec5f8e13a836fc963 0000000001
+# 15: nextUpdate GeneralizedTime: ok -> []
+load fmt_15.der bf3502a000 112829ace9a97419985cb6fa6c661c296b47428d69f58e43b5f06c03ee977823 0000000000
+# 16: an OCTET STRING at 5 -> 2
+load fmt_16.der bf3503810102 112829ace9a97419985cb6fa6c661c296b47428d69f58e43b5f06c03ee977823 0000000000
+# 17: a SEQUENCE after the extensions -> 2
+load fmt_17.der bf3503810102 112829ace9a97419985cb6fa6c661c296b47428d69f58e43b5f06c03ee977823 0000000000
+# 18: two revokedCertificates -> 2
+load fmt_18.der bf3503810102 112829ace9a97419985cb6fa6c661c296b47428d69f58e43b5f06c03ee977823 0000000000
+# 19: two [0] -> 2
+load fmt_19.der bf3503810102 112829ace9a97419985cb6fa6c661c296b47428d69f58e43b5f06c03ee977823 0000000000
+# 20: no extensions -> 2
+load fmt_20.der bf3503810102 112829ace9a97419985cb6fa6c661c296b47428d69f58e43b5f06c03ee977823 0000000000
+# 21: no thisUpdate -> 2
+load fmt_21.der bf3503810102 112829ace9a97419985cb6fa6c661c296b47428d69f58e43b5f06c03ee977823 0000000000
+# 22: no cRLNumber -> 2
+load fmt_22.der bf3503810102 112829ace9a97419985cb6fa6c661c296b47428d69f58e43b5f06c03ee977823 0000000000
+# 23: no authorityKeyIdentifier -> 2
+load fmt_23.der bf3503810102 112829ace9a97419985cb6fa6c661c296b47428d69f58e43b5f06c03ee977823 0000000000
+# 24: a 19-byte keyIdentifier -> 2
+load fmt_24.der bf3503810102 112829ace9a97419985cb6fa6c661c296b47428d69f58e43b5f06c03ee977823 0000000000
+# 25: AKI not a SEQUENCE -> 2
+load fmt_25.der bf3503810102 112829ace9a97419985cb6fa6c661c296b47428d69f58e43b5f06c03ee977823 0000000000
+# 26: AKI without keyIdentifier -> 2
+load fmt_26.der bf3503810102 112829ace9a97419985cb6fa6c661c296b47428d69f58e43b5f06c03ee977823 0000000000
+# 27: an empty cRLNumber -> 2
+load fmt_27.der bf3503810102 112829ace9a97419985cb6fa6c661c296b47428d69f58e43b5f06c03ee977823 0000000000
+# 28: cRLNumber not an INTEGER -> 2
+load fmt_28.der bf3503810102 112829ace9a97419985cb6fa6c661c296b47428d69f58e43b5f06c03ee977823 0000000000
+# 29: an empty BaseCRLNumber -> 2
+load fmt_29.der bf3503810102 112829ace9a97419985cb6fa6c661c296b47428d69f58e43b5f06c03ee977823 0000000000
+# 30: totalPartialCrlNumber 0 -> 2
+load fmt_30.der bf3503810102 112829ace9a97419985cb6fa6c661c296b47428d69f58e43b5f06c03ee977823 0000000000
+# 31: totalPartialCrlNumber 33 -> 2
+load fmt_31.der bf3503810102 112829ace9a97419985cb6fa6c661c296b47428d69f58e43b5f06c03ee977823 0000000000
+# 32: a part without the total -> 2
+load fmt_32.der bf3503810102 112829ace9a97419985cb6fa6c661c296b47428d69f58e43b5f06c03ee977823 0000000000
+# 33: a total without the part -> 2
+load fmt_33.der bf3503810102 112829ace9a97419985cb6fa6c661c296b47428d69f58e43b5f06c03ee977823 0000000000
+# 34: part 3 of 2 -> 2
+load fmt_34.der bf3503810102 112829ace9a97419985cb6fa6c661c296b47428d69f58e43b5f06c03ee977823 0000000000
+# 35: total as 5 octets: ok -> [2]
+load fmt_35.der bf3507a005a003020102 4ca1923914e7aafa70b670f8d60f323ade7064c3596cfc2790d8f80beeaddcd9 0000000000
+# 36: total too large -> 2
+load fmt_36.der bf3503810102 4ca1923914e7aafa70b670f8d60f323ade7064c3596cfc2790d8f80beeaddcd9 0000000000
+# 37: total not an INTEGER -> 2
+load fmt_37.der bf3503810102 4ca1923914e7aafa70b670f8d60f323ade7064c3596cfc2790d8f80beeaddcd9 0000000000
+# 38: the other part: ok -> []
+load fmt_38.der bf3502a000 94abed57c48553d29417b4f6b1c5bb33bca2067afa1bd58c91a111bad4c41d4d 0000000000
+# 39: an unknown extension: ok -> []
+load fmt_39.der bf3502a000 96e48c903d2f0a3fe5546443d03cbcce0ac4d823207d1c57e63289c47ad2bba8 0000000000
+# 40: explicitly not critical: ok -> []
+load fmt_40.der bf3502a000 8b11f0c00492f6b0a715b154e063bbeeb909dbd9580ce1f53a7da15fc9edbd80 0000000000
+# 41: unknown, critical -> 2
+load fmt_41.der bf3503810102 8b11f0c00492f6b0a715b154e063bbeeb909dbd9580ce1f53a7da15fc9edbd80 0000000000
+# 42: BOOLEAN 01 -> 2
+load fmt_42.der bf3503810102 8b11f0c00492f6b0a715b154e063bbeeb909dbd9580ce1f53a7da15fc9edbd80 0000000000
+# 43: BOOLEAN of 2 octets -> 2
+load fmt_43.der bf3503810102 8b11f0c00492f6b0a715b154e063bbeeb909dbd9580ce1f53a7da15fc9edbd80 0000000000
+# 44: extnValue with trailing data -> 2
+load fmt_44.der bf3503810102 8b11f0c00492f6b0a715b154e063bbeeb909dbd9580ce1f53a7da15fc9edbd80 0000000000
+# 45: an empty extnValue -> 2
+load fmt_45.der bf3503810102 8b11f0c00492f6b0a715b154e063bbeeb909dbd9580ce1f53a7da15fc9edbd80 0000000000
+# 46: an element after extnValue -> 2
+load fmt_46.der bf3503810102 8b11f0c00492f6b0a715b154e063bbeeb909dbd9580ce1f53a7da15fc9edbd80 0000000000
+# 47: extnValue not an OCTET STRING -> 2
+load fmt_47.der bf3503810102 8b11f0c00492f6b0a715b154e063bbeeb909dbd9580ce1f53a7da15fc9edbd80 0000000000
+# 48: extnID not an OID -> 2
+load fmt_48.der bf3503810102 8b11f0c00492f6b0a715b154e063bbeeb909dbd9580ce1f53a7da15fc9edbd80 0000000000
+# 49: an extension not a SEQUENCE -> 2
+load fmt_49.der bf3503810102 8b11f0c00492f6b0a715b154e063bbeeb909dbd9580ce1f53a7da15fc9edbd80 0000000000
+# 50: an extension without a value -> 2
+load fmt_50.der bf3503810102 8b11f0c00492f6b0a715b154e063bbeeb909dbd9580ce1f53a7da15fc9edbd80 0000000000
+# 51: [0] without a SEQUENCE -> 2
+load fmt_51.der bf3503810102 8b11f0c00492f6b0a715b154e063bbeeb909dbd9580ce1f53a7da15fc9edbd80 0000000000
+# 52: [0] with a malformed SEQUENCE -> 2
+load fmt_52.der bf3503810102 8b11f0c00492f6b0a715b154e063bbeeb909dbd9580ce1f53a7da15fc9edbd80 0000000000
+# 53: [0] with data after the SEQUENCE: ok -> []
+load fmt_53.der bf3502a000 67c3e46951b0ca1e2ddaf25d4fe52e172031438e7f6e4bf0dc517b66cd78160e 0000100000
+# 54: a malformed extension -> 2
+load fmt_54.der bf3503810102 67c3e46951b0ca1e2ddaf25d4fe52e172031438e7f6e4bf0dc517b66cd78160e 0000100000
+# 55: a malformed TLV in the TBSCertList -> 2
+load fmt_55.der bf3503810102 67c3e46951b0ca1e2ddaf25d4fe52e172031438e7f6e4bf0dc517b66cd78160e 0000100000
+# 56: TBS modified after signing -> 1
+load fmt_56.der bf3503810101 67c3e46951b0ca1e2ddaf25d4fe52e172031438e7f6e4bf0dc517b66cd78160e 0000100000
+# 57: signed by the BRP CI -> 1
+load fmt_57.der bf3503810101 67c3e46951b0ca1e2ddaf25d4fe52e172031438e7f6e4bf0dc517b66cd78160e 0000100000
+# 58: an entry not a SEQUENCE -> 2
+load fmt_58.der bf3503810102 67c3e46951b0ca1e2ddaf25d4fe52e172031438e7f6e4bf0dc517b66cd78160e 0000100000
+# 59: serial not INTEGER -> 2
+load fmt_59.der bf3503810102 67c3e46951b0ca1e2ddaf25d4fe52e172031438e7f6e4bf0dc517b66cd78160e 0000100000
+# 60: an empty serial -> 2
+load fmt_60.der bf3503810102 67c3e46951b0ca1e2ddaf25d4fe52e172031438e7f6e4bf0dc517b66cd78160e 0000100000
+# 61: no revocationDate -> 2
+load fmt_61.der bf3503810102 67c3e46951b0ca1e2ddaf25d4fe52e172031438e7f6e4bf0dc517b66cd78160e 0000100000
+# 62: any revocationDate: ok -> []
+load fmt_62.der bf3502a000 549d5360a596d1df83574459ef4328d701aeba6a4675be597ed7da3a8173cb48 0000100000
+# 63: entry extensions not a SEQUENCE -> 2
+load fmt_63.der bf3503810102 549d5360a596d1df83574459ef4328d701aeba6a4675be597ed7da3a8173cb48 0000100000
+# 64: an element after the entry extensions -> 2
+load fmt_64.der bf3503810102 549d5360a596d1df83574459ef4328d701aeba6a4675be597ed7da3a8173cb48 0000100000
+# 65: empty entry extensions: ok -> []
+load fmt_65.der bf3502a000 aad871de02f030a4f34d9551b1c530f50e23da31af70ddb45ab6d9d00d4ace94 0000011000
+# 66: reason not ENUMERATED -> 2
+load fmt_66.der bf3503810102 aad871de02f030a4f34d9551b1c530f50e23da31af70ddb45ab6d9d00d4ace94 0000011000
+# 67: reason of 2 octets -> 2
+load fmt_67.der bf3503810102 aad871de02f030a4f34d9551b1c530f50e23da31af70ddb45ab6d9d00d4ace94 0000011000
+# 68: unknown critical entry extension -> 2
+load fmt_68.der bf3503810102 aad871de02f030a4f34d9551b1c530f50e23da31af70ddb45ab6d9d00d4ace94 0000011000
+# 69: unknown entry extension, reason 1: ok -> []
+load fmt_69.der bf3502a000 40cc0a70c97dab32e3def1d4841bc7be70941324465fe4ae75d9912ce42a931e 0000011000
+# 70: critical reason: ok -> []
+load fmt_70.der bf3502a000 e812277e300ad021c17941cab527ed6052acc3866cdf9edae7dd990a62340b7d 0000011000
+# 71: a malformed entry extension -> 2
+load fmt_71.der bf3503810102 e812277e300ad021c17941cab527ed6052acc3866cdf9edae7dd990a62340b7d 0000011000
+# 72: a 21-byte serial -> 2
+load fmt_72.der bf3503810102 e812277e300ad021c17941cab527ed6052acc3866cdf9edae7dd990a62340b7d 0000011000
+# 73: a 20-byte serial with zero octets: ok -> []
+load fmt_73.der bf3502a000 1cff0b8c18c381cfcf01055fc2e3646facf778eb9aa1b3d58eea3cceb0c644bf 0000000010
+# 74: a malformed entry -> 2
+load fmt_74.der bf3503810102 1cff0b8c18c381cfcf01055fc2e3646facf778eb9aa1b3d58eea3cceb0c644bf 0000000010
+# 75: an empty revokedCertificates: ok -> []
+load fmt_75.der bf3502a000 5dfc5bfe019f0dc9e47b6e73b7b77f65f6b202bbc94e932744f4635c596ab487 0000000000
+# 76: add and remove 5 in a full CRL -> []
+load fmt_76.der bf3502a000 b7cd6798ea8d40d09075c1b5c56a8b1186969c57c4d75617c9f6f056ce74f705 0000000000
+final fmt_final.bin

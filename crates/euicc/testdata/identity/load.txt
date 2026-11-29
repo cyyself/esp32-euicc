@@ -1,0 +1,25 @@
+# blob | C identity_load: custom/builtin EID | the rejection reason logged, "-" for none
+idn.bin | custom 89999000000000000219902444859876 | -
+idn_curve.bin | custom 89999000000000000219902444859876 | -
+idn_sk.bin | custom 89999000000000000219902444859876 | -
+idn_short.bin | builtin 89049032123451234512345678901235 | malformed
+idn_trail.bin | builtin 89049032123451234512345678901235 | malformed
+idn_magic.bin | builtin 89049032123451234512345678901235 | malformed
+idn_n0.bin | builtin 89049032123451234512345678901235 | malformed
+idn_n5.bin | builtin 89049032123451234512345678901235 | malformed
+idn_n2.bin | builtin 89049032123451234512345678901235 | malformed
+idn_n4.bin | builtin 89049032123451234512345678901235 | malformed
+idn_empty.bin | builtin 89049032123451234512345678901235 | -
+idn_hdr.bin | builtin 89049032123451234512345678901235 | malformed
+idn_len0.bin | builtin 89049032123451234512345678901235 | malformed
+idn_big.bin | builtin 89049032123451234512345678901235 | malformed
+idn_huge.bin | builtin 89049032123451234512345678901235 | malformed
+idn_one.bin | custom 89999000000000000219902444859876 | -
+idn_eid.bin | builtin 89049032123451234512345678901235 | set 1: EID differs from set 0
+idn_dup.bin | builtin 89049032123451234512345678901235 | set 2: CI already used by another set
+idn_noparse.bin | builtin 89049032123451234512345678901235 | set 0: CI certificate does not parse
+idn_mixed.bin | builtin 89049032123451234512345678901235 | set 0: eUICC certificate: curve must be NIST P-256 or brainpoolP256r1, one per set
+idn_unsigned.bin | custom 89999000000000000219902444859876 | -
+idn_role.bin | builtin 89049032123451234512345678901235 | set 0: EUM/eUICC: wrong certificate policy (role)
+idn_ski8.bin | builtin 89049032123451234512345678901235 | set 0: CI certificate needs a 20-byte subjectKeyIdentifier
+idn_badeid.bin | builtin 89049032123451234512345678901235 | set 0: eUICC certificate: subject serialNumber is not a valid 32-digit EID

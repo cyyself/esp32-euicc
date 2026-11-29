@@ -1,0 +1,70 @@
+CONFIG_IDF_TARGET="esp32s3"
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_FREERTOS_HZ=1000
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+# newlib, not picolibc (the default since ESP-IDF 6.0): the libc of the Rust
+# toolchain's std has newlib's values (esp-idf-sys BUILD-OPTIONS.md, espidf_picolibc)
+CONFIG_LIBC_NEWLIB=y
+# The console is UART0 only: TinyUSB takes the native USB port for the CCID reader
+# at start-up, so a USB-Serial-JTAG secondary console is of no use.  (ESP-IDF 6.1's
+# connection monitor for it reconfigures the PLL at start-up, which hangs in QEMU.)
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+
+# BLE management (9eSIM protocol): NimBLE peripheral only. With the radio on,
+# the hardware RNG is seeded by RF noise.
+CONFIG_BT_ENABLED=y
+CONFIG_BT_NIMBLE_ENABLED=y
+CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1
+# a link that fails while it is set up must reach the GAP callback (it restarts
+# every advertising set); NimBLE's own re-attempt restarts only the last one started
+CONFIG_BT_NIMBLE_ENABLE_CONN_REATTEMPT=n
+CONFIG_BT_NIMBLE_ROLE_CENTRAL=n
+CONFIG_BT_NIMBLE_ROLE_OBSERVER=n
+CONFIG_BT_NIMBLE_ATT_PREFERRED_MTU=247
+CONFIG_BT_NIMBLE_SECURITY_ENABLE=n
+# the GAP / GATT callbacks of firmware/src/ble.rs run on the NimBLE host task: with
+# the 4 KB default only 24 bytes stayed unused on the board (2026-11-26)
+CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE=8192
+# one advertising set per advertised BLE protocol (9eSIM, BLE-eSIM, ESTKme,
+# ESTKme RED, BeeSIM: up to 4 at once), with legacy PDUs
+CONFIG_BT_NIMBLE_EXT_ADV=y
+CONFIG_BT_NIMBLE_MAX_EXT_ADV_INSTANCES=4
+CONFIG_BT_NIMBLE_EXT_ADV_MAX_SIZE=31
+# BLE sized for a peripheral with one connection and up to 4 advertising sets
+# (no scanning): about 20 KB less internal RAM than the defaults, which a board
+# without PSRAM needs for installing profiles
+CONFIG_BT_CTRL_BLE_SCAN=n
+CONFIG_BT_CTRL_BLE_SCAN_DUPL=n
+# a legacy-PDU advertising set takes two controller activities (measured on
+# the board: 6 run three sets): four sets need 8
+CONFIG_BT_CTRL_BLE_MAX_ACT=8
+CONFIG_BT_CTRL_BLE_SECURITY_ENABLE=n
+CONFIG_BT_NIMBLE_MSYS_1_BLOCK_COUNT=8
+CONFIG_BT_NIMBLE_MSYS_2_BLOCK_COUNT=12
+CONFIG_BT_NIMBLE_TRANSPORT_ACL_FROM_LL_COUNT=12
+CONFIG_BT_NIMBLE_TRANSPORT_EVT_COUNT=15
+CONFIG_BT_NIMBLE_TRANSPORT_EVT_DISCARD_COUNT=4
+CONFIG_BT_NIMBLE_PERIODIC_ADV_SYNC_TRANSFER=n
+CONFIG_BT_NIMBLE_WHITELIST_SIZE=1
+
+# PSRAM (optional): used when present, for large profiles; a TS.48-size
+# profile installs in internal RAM (about 42 KB beyond the enabled profile's
+# image, see README "PSRAM is optional").  Octal PSRAM as on N16R8 / N8R8
+# modules; quad-PSRAM modules (e.g. N8R2) need CONFIG_SPIRAM_MODE_QUAD=y.
+# Boards without PSRAM boot (IGNORE_NOTFOUND) and use internal RAM.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096
+# the boot-time PSRAM test adds ~0.7 s before the card can answer a reset
+CONFIG_SPIRAM_MEMTEST=n
+# Rust std on ESP-IDF
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
+CONFIG_PTHREAD_TASK_STACK_SIZE_DEFAULT=8192
+
+# The eUICC options (menu "ESP32 eUICC", components/euicc_config/Kconfig.projbuild):
+# the board's values where they differ from the menu's defaults.  The SGP.26 test
+# identity goes with the SGP.26 test root SM-DS.
+CONFIG_EUICC_ROOT_SMDS="testrootsmds.example.com"

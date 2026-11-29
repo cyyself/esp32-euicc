@@ -1,0 +1,14 @@
+identity ci0.der ci1.der ci2.der
+image -
+certs ci3_c0_10.der ci3_c0_11.der ci3_c1_10.der ci3_c1_11.der ci3_c2_10.der ci3_c2_11.der
+# 1: CI 0 -> []
+load ci3_01.der bf3502a000 866e086c34b7b157d62ce1f5b559929e623dff12fc59707776b7653fb1d6dcf9 100000
+# 2: CI 1 -> []
+load ci3_02.der bf3502a000 8c4837f427f8ff20e1210b465990ccd30980d4c68191dad78201a186f5c62e25 101100
+# 3: CI 2: no free CI record -> 3
+load ci3_03.der bf3503810103 8c4837f427f8ff20e1210b465990ccd30980d4c68191dad78201a186f5c62e25 101100
+# 4: CI 0 again -> []
+load ci3_04.der bf3502a000 29af41b45c4e2091487af26a3ffb7def00d848c8498002d73972c146720c79d0 011100
+# 5: the SGP.26 CI is not in this identity -> 4
+load ci3_05.der bf3503810104 29af41b45c4e2091487af26a3ffb7def00d848c8498002d73972c146720c79d0 011100
+final ci3_final.bin

@@ -1,0 +1,30 @@
+[package]
+name = "euicc"
+description = "SGP.22 eUICC core (SGP.26 test credentials): UICC/USIM/ISIM, RSP, OTA, Java Card VM; no_std + alloc"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+version.workspace = true
+
+[features]
+default = []
+std = []
+
+[dependencies]
+rjcvm = { path = "../rjcvm" }
+p256 = { version = "0.14", default-features = false, features = ["arithmetic", "ecdsa", "ecdh"] }
+bp256 = { version = "0.14", default-features = false, features = ["arithmetic", "ecdsa", "sha256"] }
+ecdsa = { version = "0.17", default-features = false, features = ["algorithm", "der", "digest"] }
+elliptic-curve = { version = "0.14", default-features = false, features = ["arithmetic", "ecdh", "sec1"] }
+sha1 = { version = "0.11", default-features = false }
+sha2 = { version = "0.11", default-features = false }
+hmac = { version = "0.13", default-features = false }
+aes = { version = "0.9", default-features = false }
+cmac = { version = "0.8", default-features = false }
+des = { version = "0.9", default-features = false }
+ccm = { version = "0.6", default-features = false }
+x25519-dalek = { version = "3", default-features = false, features = ["static_secrets"] }
+keccak = { version = "0.2", default-features = false }
+
+[dev-dependencies]
+hex = "0.4"
