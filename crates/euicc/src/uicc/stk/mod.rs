@@ -93,9 +93,10 @@ const NINE_ESIM_PASSWORD_LEN: u8 = 6;
 const PASSWORD_MIN: u8 = 4;
 /// The trace's state shown: at most this many bytes.
 const TRACE_TEXT_MAX: usize = 399;
-/// The UDP address of the trace ("255.255.255.255:65535"), the Wi-Fi network's
-/// name and password: at most this many characters.
+/// The UDP address of the trace ("255.255.255.255:65535"), the TCP clients allowed,
+/// the Wi-Fi network's name and password: at most this many characters.
 const UDP_ADDRESS_MAX: u8 = 21;
+const ALLOWLIST_MAX: u8 = 160;
 const WIFI_SSID_MAX: u8 = 32;
 const WIFI_PASSWORD_MAX: u8 = 63;
 /// A WPA password's shortest length.
@@ -153,6 +154,8 @@ enum TraceMenu {
     Udp = 4,
     /// every sink off
     Off = 5,
+    /// GET INPUT of the TCP clients allowed (empty: any)
+    Allow = 6,
 }
 
 impl TraceMenu {
@@ -163,6 +166,7 @@ impl TraceMenu {
             3 => Some(TraceMenu::Tcp),
             4 => Some(TraceMenu::Udp),
             5 => Some(TraceMenu::Off),
+            6 => Some(TraceMenu::Allow),
             _ => None,
         }
     }
@@ -263,6 +267,8 @@ enum Dialog {
     Trace,
     /// GET INPUT of the address of the trace's UDP datagrams
     TraceUdp,
+    /// GET INPUT of the TCP clients allowed
+    TraceAllow,
     /// SELECT ITEM of the Wi-Fi settings
     Wifi,
     /// SELECT ITEM of the networks a scan found (`State::wifi_found`)
@@ -1042,6 +1048,8 @@ impl Euicc {
             let tcp: &[u8] = if s.tcp { b"Turn TCP trace off" } else { b"Turn TCP trace on" };
             c.item(TraceMenu::Tcp as u8, tcp, ALPHA_MAX);
             if input {
+                let allow = format!("TCP clients: {}", s.allow.as_deref().unwrap_or("any"));
+                c.item(TraceMenu::Allow as u8, allow.as_bytes(), ALPHA_MAX);
                 let udp = format!("UDP trace: {}", s.udp.as_deref().unwrap_or("off"));
                 c.item(TraceMenu::Udp as u8, udp.as_bytes(), ALPHA_MAX);
             }
@@ -1056,7 +1064,9 @@ impl Euicc {
         let on = |on: bool| if on { "on" } else { "off" };
         let mut t = format!("{head}USB trace: {}", on(s.usb));
         if let Some(w) = plat().wifi_state() {
-            t.push_str(&format!("\nTCP trace: {}\nUDP trace: {}", on(s.tcp), s.udp.as_deref().unwrap_or("off")));
+            t.push_str(&format!("\nTCP trace: {}", on(s.tcp)));
+            t.push_str(&format!("\nTCP clients: {}", s.allow.as_deref().unwrap_or("any")));
+            t.push_str(&format!("\nUDP trace: {}", s.udp.as_deref().unwrap_or("off")));
             if (s.tcp || s.udp.is_some()) && !w.on {
                 t.push_str("\n(Wi-Fi is off)");
             }
@@ -1087,6 +1097,11 @@ impl Euicc {
                 UDP_ADDRESS_MAX,
                 Dialog::TraceUdp,
             ),
+            Some(TraceMenu::Allow) if wifi => self.get_input(
+                "TCP clients allowed (addresses or address/prefix, separated by commas; empty: any):",
+                ALLOWLIST_MAX,
+                Dialog::TraceAllow,
+            ),
             Some(TraceMenu::Off) => self.change_trace(TraceChange::Off),
             _ => {}
         }
@@ -1106,6 +1121,15 @@ impl Euicc {
             None => self.show_message("Not changed: an IP address, e.g. 192.168.1.10 or 192.168.1.10:4729"),
             Some(a) if a.is_empty() => self.change_trace(TraceChange::Udp(None)),
             Some(a) => self.change_trace(TraceChange::Udp(Some(&a))),
+        }
+    }
+
+    /// The TCP clients allowed entered (nothing entered: any).
+    fn allowlist_entered(&mut self, text: Option<&[u8]>) {
+        match input_text(text, ALLOWLIST_MAX, true) {
+            None => self.show_message("Not changed: addresses, e.g. 192.168.1.10, 192.168.1.0/24"),
+            Some(a) if a.trim().is_empty() => self.change_trace(TraceChange::Allow(None)),
+            Some(a) => self.change_trace(TraceChange::Allow(Some(a.trim()))),
         }
     }
 
@@ -1433,6 +1457,7 @@ impl Euicc {
             Dialog::Debug => self.debug_chosen(item),
             Dialog::Trace => self.trace_chosen(item),
             Dialog::TraceUdp => self.udp_address_entered(r.text),
+            Dialog::TraceAllow => self.allowlist_entered(r.text),
             Dialog::Wifi => self.wifi_chosen(item),
             Dialog::WifiNetworks => self.wifi_network_chosen(item),
             Dialog::WifiName => self.wifi_name_entered(r.text),

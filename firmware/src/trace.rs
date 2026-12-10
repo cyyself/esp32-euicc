@@ -409,6 +409,7 @@ pub(crate) fn state() -> TraceState {
         usb: sink_on(Sink::Usb),
         tcp: sink_on(Sink::Tcp),
         udp: if sink_on(Sink::Udp) { udp_address() } else { None },
+        allow: allowlist(),
         records,
         dropped,
     }
@@ -425,6 +426,17 @@ fn udp_address() -> Option<String> {
     None
 }
 
+/// The TCP clients allowed (None: any).
+#[cfg(esp_idf_euicc_wifi_trace)]
+fn allowlist() -> Option<String> {
+    crate::wifi_trace::allowlist()
+}
+
+#[cfg(not(esp_idf_euicc_wifi_trace))]
+fn allowlist() -> Option<String> {
+    None
+}
+
 /// A change of the SIM Toolkit menu's.
 pub(crate) fn change(change: TraceChange<'_>) -> Result<(), String> {
     match change {
@@ -434,14 +446,17 @@ pub(crate) fn change(change: TraceChange<'_>) -> Result<(), String> {
         TraceChange::Tcp(on) => crate::wifi_trace::set_tcp(on),
         #[cfg(esp_idf_euicc_wifi_trace)]
         TraceChange::Udp(addr) => crate::wifi_trace::set_udp(addr),
+        #[cfg(esp_idf_euicc_wifi_trace)]
+        TraceChange::Allow(list) => crate::wifi_trace::set_allowlist(list),
         #[cfg(not(esp_idf_euicc_wifi_trace))]
-        TraceChange::Tcp(_) | TraceChange::Udp(_) => Err(NO_WIFI.into()),
+        TraceChange::Tcp(_) | TraceChange::Udp(_) | TraceChange::Allow(_) => Err(NO_WIFI.into()),
     }
 }
 
 // ------------------------------------------------------------------ console
 
-const USAGE: &str = "trace [usb on|off]   (Wi-Fi builds: trace tcp on|off, trace udp <ip>[:port]|off, trace off)";
+const USAGE: &str = "trace [usb on|off]   (Wi-Fi builds: trace tcp on|off, trace udp <ip>[:port]|off, \
+                     trace allow <address>[/<prefix>],...|off, trace off)";
 
 /// The console's "trace ...": the sinks; without arguments, what is on and the counts.
 pub(crate) fn console(args: &str) {
@@ -456,8 +471,14 @@ pub(crate) fn console(args: &str) {
         ["udp", "off"] => crate::wifi_trace::set_udp(None),
         #[cfg(esp_idf_euicc_wifi_trace)]
         ["udp", addr] => crate::wifi_trace::set_udp(Some(addr)),
+        #[cfg(esp_idf_euicc_wifi_trace)]
+        ["allow"] => Ok(()),
+        #[cfg(esp_idf_euicc_wifi_trace)]
+        ["allow", "off"] => crate::wifi_trace::set_allowlist(None),
+        #[cfg(esp_idf_euicc_wifi_trace)]
+        ["allow", list @ ..] => crate::wifi_trace::set_allowlist(Some(&list.join(","))),
         #[cfg(not(esp_idf_euicc_wifi_trace))]
-        ["tcp" | "udp", ..] => Err(NO_WIFI.into()),
+        ["tcp" | "udp" | "allow", ..] => Err(NO_WIFI.into()),
         _ => Err(USAGE.into()),
     };
     let (made, dropped) = counts();

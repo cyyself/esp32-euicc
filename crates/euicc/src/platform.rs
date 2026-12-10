@@ -77,6 +77,8 @@ pub struct TraceState {
     pub tcp: bool,
     /// Where the GSMTAP datagrams go ("<ip>:<port>", over Wi-Fi); None: nowhere.
     pub udp: Option<String>,
+    /// The TCP clients allowed ("<address>[/<prefix>],..."); None: any.
+    pub allow: Option<String>,
     /// The records made since start-up.
     pub records: u32,
     /// ... of them dropped.
@@ -92,6 +94,8 @@ pub enum TraceChange<'a> {
     Tcp(bool),
     /// GSMTAP datagrams to this address ("<ip>[:<port>]"), or none.
     Udp(Option<&'a str>),
+    /// Only these TCP clients ("<address>[/<prefix>]", separated by commas), or any.
+    Allow(Option<&'a str>),
     /// Every sink off.
     Off,
 }
@@ -423,6 +427,9 @@ pub(crate) mod testing {
                     TraceChange::Udp(None) => s.udp = None,
                     TraceChange::Udp(Some(a)) if a.contains('.') => s.udp = Some(a.to_string()),
                     TraceChange::Udp(Some(a)) => return Err(format!("'{a}': not <ip>[:<port>]")),
+                    TraceChange::Allow(None) => s.allow = None,
+                    TraceChange::Allow(Some(a)) if a.contains('.') => s.allow = Some(a.to_string()),
+                    TraceChange::Allow(Some(a)) => return Err(format!("'{a}': not <address>[/<prefix>]")),
                     TraceChange::Off => {
                         s.usb = false;
                         s.tcp = false;

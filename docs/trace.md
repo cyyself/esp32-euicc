@@ -105,6 +105,7 @@ wifi on | wifi off          Wi-Fi on or off (kept across restarts)
 wifi forget                 no network
 wifi                        the state: on/off, the network, the board's address
 trace tcp on                a TCP server on port 4729: a pcapng stream to the last client
+trace allow <a>[/<n>],...   only these TCP clients (addresses, networks; trace allow off: any)
 trace udp <pc-ip>[:<port>]  GSMTAP datagrams to that address (port 4729 by default)
 trace                       the sinks, the board's address, the TCP client, the counts
 ```
@@ -116,6 +117,12 @@ wireshark -k -i <interface> -f 'udp port 4729'  # UDP: capture on the PC's inter
 
 The board asks DHCP for the name `esp32-euicc` (`CONFIG_LWIP_LOCAL_HOSTNAME`), which
 most home routers put in their DNS; else use the address `wifi` shows.
+
+Any host on the network may connect to the TCP server unless an allowlist is set:
+`trace allow 192.168.1.20` (one PC), `trace allow 192.168.1.0/24,10.0.0.5` (a
+network and a PC). A client that is not on it is refused (and logged); one already
+connected is dropped when the list leaves it out. The list is kept across restarts;
+`trace allow off` lets any client connect again. The board has IPv4 only.
 
 With `CONFIG_EUICC_STK_DEBUG_MENU=y` the SIM Toolkit menu has the same settings
 under "Debug" ([usage.md](usage.md#the-sim-toolkit-menu)), from the phone the card

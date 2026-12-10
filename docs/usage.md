@@ -248,7 +248,9 @@ ESP32 eUICC
     Trace              the APDU trace
       Show trace status  the sinks and the counts
       Turn USB trace on / off
-      Turn TCP trace on / off    (Wi-Fi builds, as the item below)
+      Turn TCP trace on / off    (Wi-Fi builds, as the items below)
+      TCP clients: any GET INPUT: the clients allowed, addresses or networks
+                       ("192.168.1.0/24,10.0.0.5"); nothing: any
       UDP trace: off   GET INPUT: the PC's address, "<ip>[:<port>]"; nothing: off
       Turn all traces off
     Wi-Fi              (Wi-Fi builds) title "Wi-Fi: on" or "Wi-Fi: off"

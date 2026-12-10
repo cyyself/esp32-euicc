@@ -69,6 +69,7 @@ trace                   the APDU trace for Wireshark (docs/trace.md); trace usb 
 /// ... of a Wi-Fi build ...
 #[cfg(esp_idf_euicc_wifi_trace)]
 const HELP_WIFI: &str = "                        trace tcp on|off (pcapng to a TCP client, port 4729),
+                        trace allow <address>[/<prefix>],...|off (the TCP clients allowed),
                         trace udp <ip>[:<port>]|off (GSMTAP datagrams)
 wifi                    Wi-Fi: its state; wifi on|off, wifi scan,
                         wifi <ssid> [<password>] (the network; Wi-Fi on), wifi forget

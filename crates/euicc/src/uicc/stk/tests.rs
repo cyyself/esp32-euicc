@@ -112,7 +112,7 @@ fn commands() {
     assert_eq!(MainMenu::from_id(3), Some(MainMenu::Toolkit));
     assert_eq!(BluetoothMenu::from_id(7), None);
     assert_eq!(MainMenu::from_id(4), Some(MainMenu::Debug));
-    assert_eq!((TraceMenu::from_id(5), TraceMenu::from_id(6)), (Some(TraceMenu::Off), None));
+    assert_eq!((TraceMenu::from_id(6), TraceMenu::from_id(7)), (Some(TraceMenu::Allow), None));
     assert_eq!((WifiMenu::from_id(5), WifiMenu::from_id(6)), (Some(WifiMenu::Forget), None));
 }
 
@@ -347,6 +347,17 @@ fn debug_menu() {
     let input = open(&mut e, &[1, 4]);
     let shown = answer(&mut e, &input, Some("")); // a null text string: nothing entered
     assert!(has(&shown, "UDP trace: off") && trace().unwrap().udp.is_none());
+    answer(&mut e, &shown, None);
+    // the TCP clients allowed: a list, then nothing entered (any)
+    let input = open(&mut e, &[1, 6]);
+    assert!(has(&input, "TCP clients allowed"), "{}", hex::encode(&input));
+    let shown = answer(&mut e, &input, Some(&text("192.168.1.0/24, 10.0.0.5")));
+    assert!(has(&shown, "TCP clients: 192.168.1.0/24, 10.0.0.5"), "{}", hex::encode(&shown));
+    assert_eq!(trace().unwrap().allow.as_deref(), Some("192.168.1.0/24, 10.0.0.5"));
+    answer(&mut e, &shown, None);
+    let input = open(&mut e, &[1, 6]);
+    let shown = answer(&mut e, &input, Some(""));
+    assert!(has(&shown, "TCP clients: any") && trace().unwrap().allow.is_none());
     answer(&mut e, &shown, None);
     let shown = open(&mut e, &[1, 5]); // all off
     let s = trace().unwrap();

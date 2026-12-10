@@ -9,6 +9,9 @@
 //! TCP and UDP sinks send while Wi-Fi is up.  The records' times are the real time
 //! once SNTP has it (else the time since boot).
 //!
+//! An allowlist ("trace allow <address>[/<prefix>],...") limits the TCP clients;
+//! without one any may connect.  (IPv4 only: lwIP is built without IPv6.)
+//!
 //! The pcapng stream holds Wireshark's "exported PDUs": each exchange is two packets,
 //! the command from the terminal (10.0.<source>.1) to the card (10.0.<source>.2) and the
 //! answer back, decoded by Wireshark's GSM SIM dissector, with a comment (the record's
@@ -18,7 +21,7 @@
 //! numbers, the records' sequence numbers, then skip).
 
 use std::io::{ErrorKind, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -63,6 +66,8 @@ static ON: AtomicBool = AtomicBool::new(false);
 /// can spin on one core, see card.rs).
 static SCAN_ASKED: AtomicBool = AtomicBool::new(false);
 static SCAN_RESULT: Mutex<Option<Result<Vec<WifiNetwork>, String>>> = Mutex::new(None);
+/// The TCP clients allowed (the setting "allow"); None: any.
+static ALLOW: Mutex<Option<Vec<Allowed>>> = Mutex::new(None);
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -303,7 +308,10 @@ fn manager() {
             }
             if let Some(l) = listener.as_ref() {
                 match l.accept() {
-                    Ok((stream, peer)) => connect_client(stream, peer),
+                    Ok((stream, peer)) if client_allowed(peer.ip()) => connect_client(stream, peer),
+                    Ok((_, peer)) => {
+                        log::warn!(target: "trace", "TCP client {peer} refused: not allowed ('trace allow')");
+                    }
                     Err(e) if e.kind() == ErrorKind::WouldBlock => {}
                     Err(_) => listener = None,
                 }
@@ -346,6 +354,92 @@ fn connect_client(mut stream: TcpStream, peer: SocketAddr) {
         log::info!(target: "trace", "TCP client {peer}");
         *lock(&CLIENT) = Some(stream);
     }
+}
+
+/// The link as "wifi" shows it.
+fn link() -> String {
+    let state = lock(&STATE).clone();
+    if state.is_empty() {
+        "off".into()
+    } else {
+        state
+    }
+}
+
+// ------------------------------------------------------------------ the allowlist
+
+/// An allowed TCP client: an IPv4 address, or a network (address / prefix length).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Allowed {
+    net: Ipv4Addr,
+    prefix: u8,
+}
+
+impl Allowed {
+    /// "<address>" or "<address>/<prefix length>".
+    fn parse(s: &str) -> Option<Allowed> {
+        let (address, prefix) = match s.split_once('/') {
+            Some((a, p)) => (a, Some(p)),
+            None => (s, None),
+        };
+        let net = address.parse::<Ipv4Addr>().ok()?;
+        let prefix = match prefix {
+            Some(p) => p.parse::<u8>().ok().filter(|&p| p <= 32)?,
+            None => 32,
+        };
+        Some(Allowed { net, prefix })
+    }
+
+    fn contains(&self, ip: IpAddr) -> bool {
+        let IpAddr::V4(ip) = ip else { return false };
+        let mask = u32::MAX.checked_shl(32 - u32::from(self.prefix)).unwrap_or(0);
+        u32::from(ip) & mask == u32::from(self.net) & mask
+    }
+}
+
+impl core::fmt::Display for Allowed {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        if self.prefix == 32 {
+            write!(f, "{}", self.net)
+        } else {
+            write!(f, "{}/{}", self.net, self.prefix)
+        }
+    }
+}
+
+/// A list of allowed clients (separated by commas or spaces).
+fn parse_allowlist(list: &str) -> Result<Vec<Allowed>, String> {
+    let items: Vec<&str> = list.split([',', ' ']).filter(|s| !s.is_empty()).collect();
+    if items.is_empty() {
+        return Err("no address".into());
+    }
+    items.iter().map(|s| Allowed::parse(s).ok_or_else(|| format!("'{s}': not <IPv4 address>[/<prefix>]"))).collect()
+}
+
+fn client_allowed(ip: IpAddr) -> bool {
+    lock(&ALLOW).as_ref().is_none_or(|list| list.iter().any(|a| a.contains(ip)))
+}
+
+/// The allowlist as shown and stored ("10.0.0.0/24,2001:db8::1"); None: any client.
+pub(crate) fn allowlist() -> Option<String> {
+    lock(&ALLOW).as_ref().map(|list| list.iter().map(|a| a.to_string()).collect::<Vec<_>>().join(","))
+}
+
+/// Allow only these TCP clients (and keep it so), or any (None); a client that is not
+/// allowed any more is dropped.
+pub(crate) fn set_allowlist(list: Option<&str>) -> Result<(), String> {
+    let parsed = list.map(parse_allowlist).transpose()?;
+    let ns = trace::settings().map_err(|e| e.to_string())?;
+    *lock(&ALLOW) = parsed;
+    trace::set_str(&ns, "allow", allowlist().as_deref()).map_err(|e| e.to_string())?;
+    let mut client = lock(&CLIENT);
+    if let Some(peer) = client.as_ref().and_then(|s| s.peer_addr().ok()) {
+        if !client_allowed(peer.ip()) {
+            log::info!(target: "trace", "TCP client {peer} dropped: not allowed");
+            *client = None;
+        }
+    }
+    Ok(())
 }
 
 fn new_wifi() -> Option<BlockingWifi<EspWifi<'static>>> {
@@ -436,6 +530,8 @@ pub(crate) fn start() {
         None => network().is_some() && (trace::sink_on(Sink::Tcp) || trace::sink_on(Sink::Udp)),
     };
     ON.store(on, Ordering::Release);
+    let allow = trace::settings().ok().and_then(|ns| trace::get_str(&ns, "allow"));
+    *lock(&ALLOW) = allow.and_then(|list| parse_allowlist(&list).ok());
     if trace::sink_on(Sink::Udp) {
         let addr = trace::settings().ok().and_then(|ns| trace::get_str(&ns, "udp")).and_then(|a| parse_addr(&a));
         if let Some(addr) = addr {
@@ -498,12 +594,7 @@ pub(crate) fn scan() -> Result<Vec<WifiNetwork>, String> {
 
 /// The Wi-Fi's state (the SIM Toolkit menu).
 pub(crate) fn state() -> WifiState {
-    let link = lock(&STATE).clone();
-    WifiState {
-        on: wanted(),
-        network: network().map(|(ssid, _)| ssid),
-        link: if link.is_empty() { "off".into() } else { link },
-    }
+    WifiState { on: wanted(), network: network().map(|(ssid, _)| ssid), link: link() }
 }
 
 /// A change of the SIM Toolkit menu's.
@@ -518,11 +609,11 @@ pub(crate) fn change(change: WifiChange<'_>) -> Result<(), String> {
 pub(crate) fn status() {
     let udp = lock(&UDP).as_ref().map(|(_, a)| a.to_string()).unwrap_or_else(|| "-".into());
     let client = lock(&CLIENT).as_ref().and_then(|s| s.peer_addr().ok()).map(|a| a.to_string());
-    let state = lock(&STATE).clone();
     println!(
-        "wifi: {}; UDP to {udp}; TCP client {}",
-        if state.is_empty() { "off" } else { &state },
-        client.as_deref().unwrap_or("-")
+        "wifi: {}; UDP to {udp}; TCP client {} (allowed: {})",
+        link(),
+        client.as_deref().unwrap_or("-"),
+        allowlist().as_deref().unwrap_or("any")
     );
 }
 
