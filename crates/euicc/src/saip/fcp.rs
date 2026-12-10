@@ -189,7 +189,11 @@ impl DefaultValue {
     pub(super) fn parse(pattern: &str, repeat: bool) -> DefaultValue {
         let p = pattern.as_bytes();
         match p.windows(Self::ELLIPSIS.len()).position(|w| w == Self::ELLIPSIS) {
-            Some(d) => DefaultValue { prefix: HexBytes::parse(&p[..d]), suffix: Some(HexBytes::parse(&p[d + Self::ELLIPSIS.len()..])), repeat },
+            Some(d) => DefaultValue {
+                prefix: HexBytes::parse(&p[..d]),
+                suffix: Some(HexBytes::parse(&p[d + Self::ELLIPSIS.len()..])),
+                repeat,
+            },
             None => DefaultValue { prefix: HexBytes::parse(p), suffix: None, repeat },
         }
     }

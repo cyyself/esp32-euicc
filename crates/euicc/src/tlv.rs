@@ -146,7 +146,6 @@ impl<'a> Tlv<'a> {
         self.val.is_empty()
     }
 
-
     pub(crate) fn children(&self) -> TlvIter<'a> {
         TlvIter::new(self.val)
     }
@@ -189,7 +188,6 @@ impl<'a> TlvIter<'a> {
         self.failed
     }
 
-
     /// The next TLV: Ok(Some) a TLV, Ok(None) the end, Err a malformed TLV
     /// (which ends the iteration).
     pub(crate) fn next_tlv(&mut self) -> Result<Option<Tlv<'a>>, Malformed> {
@@ -230,7 +228,6 @@ pub(crate) fn well_formed(buf: &[u8]) -> bool {
     while let Ok(Some(_)) = it.next_tlv() {}
     !it.failed()
 }
-
 
 /// Append the length octets of `len` (definite form, at most 3 length bytes:
 /// longer lengths are cut to 24 bits).
@@ -426,7 +423,6 @@ impl TlvBuilder {
     pub(crate) fn put_str(&mut self, tag: Tag, s: &str) {
         self.put(tag, s.as_bytes())
     }
-
 
     /// DER BIT STRING from a mask (bit 0 = the first named bit), trailing zero bits trimmed.
     pub(crate) fn put_bits(&mut self, tag: Tag, mask: u32, nbits: u32) {

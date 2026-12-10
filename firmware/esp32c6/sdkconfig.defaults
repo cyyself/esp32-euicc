@@ -1,0 +1,14 @@
+# The ESP32-C6's options (after ../sdkconfig.defaults, the options of every chip).
+# No PSRAM and no USB OTG (no CCID reader); the BLE controller takes its sizes
+# (connections, advertising sets) from NimBLE's options.  NimBLE's buffer counts stay
+# ESP-IDF's: on the C6 the msys pools are shared with the controller (the S3's smaller
+# counts are not measured here).
+CONFIG_IDF_TARGET="esp32c6"
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_160=y
+# memory for all 4 advertising sets at start-up (the default, 2, allocates the others
+# when they start, which can fail for want of memory)
+CONFIG_BT_LE_EXT_ADV_RESERVED_MEMORY_COUNT=4
+# The console and the logs on the C6's own USB port (USB Serial/JTAG, GPIO12/13), which
+# also flashes it: boards with the ESP32-C6FH4 often have no USB-UART bridge.  (The ROM
+# still prints its boot messages on UART0 too.)
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y

@@ -1,0 +1,8 @@
+# The ESP32-C3 build is for QEMU (`cargo build --release --features qemu`): the
+# RISC-V firmware in Espressif's QEMU, which has no ESP32-C6 machine.  It is not
+# a board target: the ESP32-C3 has no pulse counter (the CLK frequency is a build
+# option, CONFIG_EUICC_FIXED_CLK_HZ) and no USB OTG.
+CONFIG_IDF_TARGET="esp32c3"
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_160=y
+# QEMU's blank eFuses read as chip revision v0.0 (ESP-IDF's default minimum is v0.3)
+CONFIG_ESP32C3_REV_MIN_0=y

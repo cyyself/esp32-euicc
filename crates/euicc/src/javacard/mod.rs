@@ -23,10 +23,10 @@ use crate::tlv::{Tag, Tlv};
 #[cfg(javacard)]
 use crate::uicc::fs::NodeId;
 #[cfg(javacard)]
-use crate::uicc::FileViewContext;
+use crate::uicc::FileChange;
 use crate::uicc::FileUpdate;
 #[cfg(javacard)]
-use crate::uicc::FileChange;
+use crate::uicc::FileViewContext;
 use crate::{logw, Euicc};
 
 #[cfg(javacard)]
@@ -687,7 +687,8 @@ impl rjcvm::Host for Euicc {
         self.profiles.enabled().and_then(|s| rjcvm::SlotId::new(u8::from(s)))
     }
     fn slot_exists(&self, slot: rjcvm::SlotId) -> bool {
-        crate::rsp::profiles::SlotId::new(usize::from(slot.get())).is_some_and(|s| self.profiles.installed_profile(s).is_some())
+        crate::rsp::profiles::SlotId::new(usize::from(slot.get()))
+            .is_some_and(|s| self.profiles.installed_profile(s).is_some())
     }
     fn fs_count(&self) -> usize {
         self.fs.len()
@@ -722,7 +723,14 @@ impl rjcvm::Host for Euicc {
         {
             // the FileView commands against the C core's recorded ones (toolkit tests)
             let (adp, add) = test_support::ACCESS.with(|c| c.get());
-            crate::javacard::tests::toolkit::sim::check_exec(ctx, adp, &add, command, &r.to_bytes(), &file_ctx_from(&u));
+            crate::javacard::tests::toolkit::sim::check_exec(
+                ctx,
+                adp,
+                &add,
+                command,
+                &r.to_bytes(),
+                &file_ctx_from(&u),
+            );
         }
         *ctx = file_ctx_from(&u);
         rjcvm::Response { data: r.data, sw: rjcvm::Sw(r.sw.0) }

@@ -182,8 +182,6 @@ impl Engines {
     }
 }
 
-
-
 /// The engines in the card's task: the BLE host interface of the core.
 impl BleCard for crate::Euicc {
     fn transceive(&mut self, capdu: &[u8], max: usize) -> Vec<u8> {
@@ -211,8 +209,8 @@ impl BleCard for crate::Euicc {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use alloc::vec;
     use alloc::string::String;
+    use alloc::vec;
 
     /// Records the notifications.
     #[derive(Default)]
@@ -256,9 +254,8 @@ pub(crate) mod tests {
         pub(crate) storage_fails: bool,
     }
 
-    pub(crate) const ATR: [u8; 18] = [
-        0x3b, 0x9a, 0x96, 0x80, 0x3f, 0x02, 0x82, 0x80, 0x31, 0xe0, 0x73, 0xfe, 0x21, 0x1f, 0x82, 0x90, 0x00, 0xc3,
-    ];
+    pub(crate) const ATR: [u8; 18] =
+        [0x3b, 0x9a, 0x96, 0x80, 0x3f, 0x02, 0x82, 0x80, 0x31, 0xe0, 0x73, 0xfe, 0x21, 0x1f, 0x82, 0x90, 0x00, 0xc3];
 
     /// The fake card's answer (testdata/ble/gen.py `card_answer`).
     pub(crate) fn card_answer(c: &[u8]) -> Vec<u8> {

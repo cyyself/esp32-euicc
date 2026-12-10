@@ -419,9 +419,7 @@ pub(crate) fn aes_ccm_seal(key: &[u8; 16], nonce: &[u8; 12], aad: &[u8], pt: &[u
     type C = ccm::Ccm<aes::Aes128, ccm::consts::U4, ccm::consts::U12>;
     let c = C::new_from_slice(key).expect("16-byte key");
     let mut buf = pt.to_vec();
-    let tag = c
-        .encrypt_inout_detached(nonce.into(), aad, buf.as_mut_slice().into())
-        .expect("CCM lengths");
+    let tag = c.encrypt_inout_detached(nonce.into(), aad, buf.as_mut_slice().into()).expect("CCM lengths");
     buf.extend_from_slice(&tag);
     buf
 }
@@ -564,8 +562,14 @@ mod tests {
         assert_eq!(sha1(b"abc").to_vec(), h("a9993e364706816aba3e25717850c26c9cd0d89d"));
         // RFC 4493 example 2
         let k: [u8; 16] = h("2b7e151628aed2a6abf7158809cf4f3c").try_into().unwrap();
-        assert_eq!(aes_cmac(&k, &h("6bc1bee22e409f96e93d7e117393172a")).to_vec(), h("070a16b46b4d4144f79bdd9dd04a287c"));
-        assert_eq!(aes_cmac_2(&k, &h("6bc1bee2"), &h("2e409f96e93d7e117393172a")).to_vec(), h("070a16b46b4d4144f79bdd9dd04a287c"));
+        assert_eq!(
+            aes_cmac(&k, &h("6bc1bee22e409f96e93d7e117393172a")).to_vec(),
+            h("070a16b46b4d4144f79bdd9dd04a287c")
+        );
+        assert_eq!(
+            aes_cmac_2(&k, &h("6bc1bee2"), &h("2e409f96e93d7e117393172a")).to_vec(),
+            h("070a16b46b4d4144f79bdd9dd04a287c")
+        );
         // FIPS 197 C.1
         let k: [u8; 16] = h("000102030405060708090a0b0c0d0e0f").try_into().unwrap();
         let pt: [u8; 16] = h("00112233445566778899aabbccddeeff").try_into().unwrap();

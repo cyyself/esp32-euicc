@@ -14,6 +14,7 @@ Requires: python3 with 'cryptography' and 'pycryptodomex'.
 usage: rsp_e2e.py <path to euicc_shell> <testdata dir> [--curve NIST|BRP]
 """
 import argparse
+import glob
 import hashlib
 import os
 import re
@@ -195,6 +196,11 @@ class Card:
             pass
         self.p.wait(timeout=10)
 
+    def power_loss(self):
+        """the card loses power now: nothing written back after the last command"""
+        self.p.kill()
+        self.p.wait()
+
 def _die_with_parent():
     # QEMU is stopped with this process, also when a timeout kills it (Linux prctl PR_SET_PDEATHSIG)
     try:
@@ -204,26 +210,69 @@ def _die_with_parent():
         pass
 
 
+# The chips of the firmware images (the image header's chip ID, ESP-IDF
+# esp_chip_id_t) that Espressif's QEMU emulates: the machine, the QEMU binary, the
+# environment variable that may name it, and the machine's extra options.
+QEMU_CHIPS = {
+    9: ('esp32s3', 'qemu-system-xtensa', 'QEMU', ['-m', '32M']),
+    5: ('esp32c3', 'qemu-system-riscv32', 'QEMU_RISCV32', []),
+}
+ESP_CHIP_C6 = 13
+
+
+def qemu_chip(flash):
+    """The QEMU machine of a merged flash image (from its bootloader's image
+    header: magic 0xE9, the chip ID at offset 12) and the QEMU binary to run it:
+    $QEMU (Xtensa) / $QEMU_RISCV32, else the newest Espressif QEMU of ESP-IDF's
+    tools ($IDF_TOOLS_PATH, default ~/.espressif; idf_tools.py install qemu-xtensa
+    qemu-riscv32), else the one in PATH (a distribution's QEMU has no ESP32 machines)."""
+    with open(flash, 'rb') as f:
+        header = f.read(16)
+    if len(header) < 16 or header[0] != 0xE9:
+        raise RuntimeError('%s: no ESP image header at offset 0 (not a merged flash image)' % flash)
+    chip_id = int.from_bytes(header[12:14], 'little')
+    if chip_id == ESP_CHIP_C6:
+        raise RuntimeError("Espressif's QEMU has no ESP32-C6 machine: run the RISC-V firmware as an "
+                           'ESP32-C3 build (firmware/esp32c3, cargo build --release --features qemu)')
+    if chip_id not in QEMU_CHIPS:
+        raise RuntimeError('%s: chip ID %d, which QEMU does not emulate' % (flash, chip_id))
+    machine, prog, env, extra = QEMU_CHIPS[chip_id]
+    binary = os.environ.get(env)
+    if not binary:
+        tools = os.environ.get('IDF_TOOLS_PATH') or os.path.expanduser('~/.espressif')
+        found = glob.glob(os.path.join(tools, 'tools', prog.replace('-system', ''), '*', 'qemu', 'bin', prog))
+        # the newest version: esp_develop_10.0.0_... after esp_develop_9.2.2_...
+        newest = max(found, key=lambda p: [int(n) for n in re.findall(r'\d+', p.split(os.sep)[-4])], default=None)
+        binary = newest or prog
+    return machine, binary, extra
+
+
 class QemuCard(Card):
-    """The real ESP32-S3 firmware running in Espressif QEMU, driven through
-    its console APDU commands (apdu/cardreset/flush -> 'R:<hex>').  The
-    flash image persists, so a new QemuCard is a real reboot."""
-    QEMU = os.environ.get('QEMU', 'qemu-system-xtensa')
+    """The real firmware (ESP32-S3, or the RISC-V build as an ESP32-C3) running
+    in Espressif QEMU, driven through its console APDU commands
+    (apdu/cardreset/flush -> 'R:<hex>').  The flash image persists, so a new
+    QemuCard is a real reboot."""
     # the console is up within seconds of the boot; a start-up hang fails the run
     BOOT_TIMEOUT = 120
+    EXITED = 'QEMU exited'
 
     def __init__(self, flash, efuse):
         self.channel = 0
         self.apdus = 0
-        args = [self.QEMU, '-M', 'esp32s3', '-m', '32M',
+        machine, binary, extra = qemu_chip(flash)
+        args = [binary, '-M', machine] + extra + [
                 '-drive', 'file=%s,if=mtd,format=raw' % flash,
                 '-drive', 'file=%s,if=none,format=raw,id=efuse' % efuse,
-                '-global', 'driver=nvram.esp32s3.efuse,property=drive,value=efuse',
-                '-global', 'driver=timer.esp32s3.timg,property=wdt_disable,value=true',
+                '-global', 'driver=nvram.%s.efuse,property=drive,value=efuse' % machine,
+                '-global', 'driver=timer.%s.timg,property=wdt_disable,value=true' % machine,
                 '-nographic', '-serial', 'stdio', '-monitor', 'none']
         self.p = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   preexec_fn=_die_with_parent)
         self.log = open(os.environ.get('EUICC_QEMU_LOG') or flash + '.log', 'ab')   # all QEMU output
+        self.wait_console()
+
+    def wait_console(self):
+        """the boot, up to the console (a crash or a hang on the way fails the run)"""
         boot_end = time.time() + self.BOOT_TIMEOUT
         while True:  # wait for the console
             if not select.select([self.p.stdout], [], [], max(0.0, boot_end - time.time()))[0]:
@@ -231,7 +280,7 @@ class QemuCard(Card):
                 raise RuntimeError('no console within %d s (the firmware hangs at start-up)' % self.BOOT_TIMEOUT)
             l = self.p.stdout.readline()
             if not l:
-                raise RuntimeError('QEMU exited')
+                raise RuntimeError(self.EXITED)
             self.log.write(l)
             if b'Guru Meditation' in l or b'abort()' in l or b'stack overflow' in l or b'panicked at' in l:
                 raise RuntimeError('firmware crashed: %r' % l)
@@ -245,10 +294,11 @@ class QemuCard(Card):
                 break
             l = self.p.stdout.readline()
             if not l:
-                raise RuntimeError('QEMU exited')
+                raise RuntimeError(self.EXITED)
             self.log.write(l)
             if b'Returned from app_main' in l:
                 break
+
 
     LOG_LINE = re.compile(r'^(\x1b\[[0-9;]*m)?[IWEDV] \(\d+\)')
 
@@ -259,7 +309,7 @@ class QemuCard(Card):
         while True:
             l = self.p.stdout.readline()
             if not l:
-                raise RuntimeError('QEMU exited')
+                raise RuntimeError(self.EXITED)
             self.log.write(l)
             t = l.decode('utf-8', 'replace').strip()
             if not t or self.LOG_LINE.match(t):
@@ -284,7 +334,7 @@ class QemuCard(Card):
         while True:
             l = self.p.stdout.readline()
             if not l:
-                raise RuntimeError('QEMU exited')
+                raise RuntimeError(self.EXITED)
             self.log.write(l)
             if (b'Guru Meditation' in l or b'abort()' in l or b'Backtrace' in l
                     or b'stack overflow' in l or b'panicked at' in l):
@@ -311,6 +361,74 @@ class QemuCard(Card):
             pass
         self.p.terminate()
         self.p.wait(timeout=10)
+        try:
+            self.log.write(self.p.stdout.read() or b'')
+        except Exception:
+            pass
+        self.log.close()
+
+
+class BoardCard(QemuCard):
+    """The firmware on a board, driven through its console as QemuCard drives QEMU's:
+    `command` (a shell command, e.g. tools/serial_pipe.py PORT --reset --reset-at-eof,
+    or that over ssh on the machine the board is plugged into) restarts the board and
+    connects its standard input and output to the console.  Closing or killing it
+    restarts the board again (--reset-at-eof): a power loss.  The board keeps its
+    flash, so a new BoardCard is a real reboot; flash it pristine before a run."""
+    EXITED = 'the board console closed'
+
+    def __init__(self, command, log):
+        self.channel = 0
+        self.apdus = 0
+        self.p = subprocess.Popen(command, shell=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  preexec_fn=_die_with_parent)
+        self.log = open(log, 'ab')   # all console output
+        self.wait_console()
+
+    def wait_console(self):
+        """the boot, up to a console that answers: app_main's end, or an answer to 'id'
+        (sent every few seconds: a USB Serial/JTAG port that drops for a moment while
+        the chip starts loses the boot lines; a crash on the way fails the run)"""
+        end = time.time() + self.BOOT_TIMEOUT
+        probe = time.time() + 4
+        while time.time() < end:
+            if select.select([self.p.stdout], [], [], 0.5)[0]:
+                l = self.p.stdout.readline()
+                if not l:
+                    raise RuntimeError(self.EXITED)
+                self.log.write(l)
+                if b'Guru Meditation' in l or b'abort()' in l or b'stack overflow' in l or b'panicked at' in l:
+                    raise RuntimeError('firmware crashed: %r' % l)
+                if b'Returned from app_main' in l or l.strip() == b'OK':
+                    return
+            if time.time() > probe:
+                self.p.stdin.write(b'id\n')
+                self.p.stdin.flush()
+                probe = time.time() + 4
+        raise RuntimeError('no console within %d s (the firmware hangs at start-up)' % self.BOOT_TIMEOUT)
+
+    def power_loss(self):
+        """the end of the pipe's input: it restarts the board at once (--reset-at-eof) and
+        exits.  (Not a signal to ssh: the remote end then held the port for seconds.)"""
+        self.p.stdin.close()
+        try:
+            self.p.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            self.p.kill()
+            self.p.wait()
+
+    def close(self):
+        """as QemuCard's, but the pipe ends by the end of its input: it restarts the board
+        and exits (over ssh too, unlike a signal), before the next BoardCard opens the port"""
+        try:
+            self.p.stdin.write(b'status\n')
+            self.p.stdin.flush()
+            time.sleep(1.5)
+            self.p.stdin.close()
+            self.p.wait(timeout=20)
+        except Exception:
+            self.p.kill()
+            self.p.wait()
         try:
             self.log.write(self.p.stdout.read() or b'')
         except Exception:
@@ -2854,7 +2972,10 @@ def main():
     ap.add_argument('--profile', default='TS48v5_SAIP2.3_NoBERTLV.der')
     ap.add_argument('--keep', action='store_true')
     ap.add_argument('--qemu', metavar='FLASH_IMAGE',
-                    help='run against the ESP32-S3 firmware in QEMU (pristine merged flash image)')
+                    help='run against the firmware in QEMU (pristine merged flash image: ESP32-S3, or ESP32-C3 for the RISC-V build)')
+    ap.add_argument('--board', metavar='COMMAND',
+                    help='run against a freshly flashed board: COMMAND restarts it and connects its console to '
+                         'standard input and output (tools/serial_pipe.py PORT --reset --reset-at-eof, maybe over ssh)')
     args = ap.parse_args()
 
     state = tempfile.mkdtemp(prefix='euicc_e2e_')
@@ -2870,7 +2991,11 @@ def main():
             with open(efuse, 'wb') as f:
                 f.write(bytes(1024))
         Card = lambda shell, st: QemuCard(flash, efuse)  # noqa: E731
-        print('running against the ESP32-S3 firmware in QEMU')
+        print('running against the %s firmware in QEMU' % qemu_chip(flash)[0])
+    elif args.board:
+        log = os.environ.get('EUICC_QEMU_LOG') or os.path.join(state, 'board.log')
+        Card = lambda shell, st: BoardCard(args.board, log)  # noqa: E731
+        print('running against the firmware on the board (%s); console log %s' % (args.board, log))
     upp_a = open(os.path.join(args.testdata, args.profile), 'rb').read()
     upp_b = make_milenage_variant(upp_a, bytes.fromhex('465b5ce8b199b49faa5f0a2ee238a6bc'),
                                   bytes.fromhex('cd63cb71954a9f4e48a5994e37a02baf'))
@@ -3004,8 +3129,7 @@ def main():
             autn = bytes(a ^ b for a, b in zip(sqn, m['ak'])) + amf + m['mac_a']
             d, sw = authenticate(card, rand, autn)
             assert sw == 0x9000 and d[0] == 0xDB, (hex(sw), d.hex())
-            card.p.kill()  # no flush
-            card.p.wait()
+            card.power_loss()  # no flush
             card = Card(args.shell, state)
             card.reset()
             select_usim(card)

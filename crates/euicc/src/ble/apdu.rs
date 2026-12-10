@@ -259,9 +259,11 @@ impl Estk {
             // the slot's protocol is T=0 alone
             SET_PARAMETERS if m[PROTOCOL_AT] != PROTOCOL_T0 => failed(m, WRONG_PROTOCOL),
             // T=0 for all three
-            GET_PARAMETERS | RESET_PARAMETERS | SET_PARAMETERS => ccid_reply(PARAMETERS, m, icc, NO_ERROR, &PARAMETERS_T0),
+            GET_PARAMETERS | RESET_PARAMETERS | SET_PARAMETERS => {
+                ccid_reply(PARAMETERS, m, icc, NO_ERROR, &PARAMETERS_T0)
+            }
             ESCAPE => failed(m, NO_ERROR), // none
-            _ => failed(m, WRONG_TYPE), // not supported
+            _ => failed(m, WRONG_TYPE),    // not supported
         };
         send_split(link, self.frame, &reply);
     }

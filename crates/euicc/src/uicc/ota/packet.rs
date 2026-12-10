@@ -385,7 +385,8 @@ impl ResponsePacket<'_> {
     /// profile lacks: the response data never goes in the clear instead).
     pub(super) fn encode(&self, config: &StoredConfig<'_>, omax: usize) -> Option<Vec<u8>> {
         let (kic, kid) = (self.command.kic, self.command.kid);
-        let cipher_key = if self.security.is_ciphered() { Some(config.key(kic.key_set(), KeyUsage::Kic)?) } else { None };
+        let cipher_key =
+            if self.security.is_ciphered() { Some(config.key(kic.key_set(), KeyUsage::Kic)?) } else { None };
         let checksum_key = match self.security.integrity() {
             Integrity::CryptographicChecksum => Some(config.key(kid.key_set(), KeyUsage::Kid)?),
             _ => None,

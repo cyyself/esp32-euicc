@@ -43,7 +43,6 @@ use core::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicU8, Ordering::S
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
-use esp_idf_svc::hal::cpu::Core;
 use esp_idf_svc::hal::delay::BLOCK;
 use esp_idf_svc::hal::task::queue::Queue;
 use esp_idf_svc::sys::{self, EspError};
@@ -64,10 +63,10 @@ const _: () = assert!(
     "BLE management needs CONFIG_BT_NIMBLE_EXT_ADV with 4 advertising instances (sdkconfig.defaults)"
 );
 
-/// The worker: the engines and RustCrypto need the stack; pinned to core 1
-/// (the radio and the NimBLE host run on core 0).
+/// The worker: the engines and RustCrypto need the stack; pinned to core 1 on
+/// a dual-core chip (the radio and the NimBLE host run on core 0).
 pub(crate) const WORKER_TASK: TaskSpec =
-    TaskSpec { name: c"nble", stack: 8192, priority: Some(5), core: Some(Core::Core1) };
+    TaskSpec { name: c"nble", stack: 8192, priority: Some(5), core: rtos::SECOND_CORE };
 
 /// The ATT MTU asked for (as `CONFIG_BT_NIMBLE_ATT_PREFERRED_MTU`).
 const PREFERRED_MTU: u16 = 247;
@@ -270,7 +269,8 @@ fn set_link(conn: u16, proto: Option<Proto>) -> u32 {
 
 /// The protocol an advertising set's callback argument stands for
 fn arg_proto(arg: usize) -> Proto {
-    u8::try_from(arg).ok().and_then(|p| Proto::try_from(p).ok()).unwrap_or(Proto::Linklan) // always one of ours
+    // always one of ours
+    u8::try_from(arg).ok().and_then(|p| Proto::try_from(p).ok()).unwrap_or(Proto::Linklan)
 }
 
 /// Queue an event for the worker, waiting at most `ms` for room (sent by
@@ -405,11 +405,26 @@ fn reconfig() {
 // ------------------------------------------------------------------ transmit power
 
 /// The controller's transmit power levels in dBm, in `esp_power_level_t` order
-/// (`ESP_PWR_LVL_N24` .. `ESP_PWR_LVL_P20`), for the BLE settings
-/// ([`euicc::Config::ble_tx_dbm`]).
+/// from [`TX_LEVEL_FIRST`] to `ESP_PWR_LVL_P20`, for the BLE settings
+/// ([`euicc::Config::ble_tx_dbm`]).  ESP32-S3 (and C3): `ESP_PWR_LVL_N24` (0) ..
+/// `ESP_PWR_LVL_P20`.
+#[cfg(not(esp_idf_idf_target_esp32c6))]
 pub(crate) use euicc::ESP32S3_TX_DBM as TX_DBM;
+/// ESP32-C6: `ESP_PWR_LVL_N15` (3) .. `ESP_PWR_LVL_P20`.
+#[cfg(esp_idf_idf_target_esp32c6)]
+pub(crate) const TX_DBM: [i8; 13] = [-15, -12, -9, -6, -3, 0, 3, 6, 9, 12, 15, 18, 20];
 
-/// The level of `dbm`: the highest at or below it (the lowest if none is).
+/// The `esp_power_level_t` of the lowest level, `TX_DBM[0]`.
+#[cfg(not(esp_idf_idf_target_esp32c6))]
+const TX_LEVEL_FIRST: usize = sys::esp_power_level_t_ESP_PWR_LVL_N24 as usize;
+#[cfg(esp_idf_idf_target_esp32c6)]
+const TX_LEVEL_FIRST: usize = sys::esp_power_level_t_ESP_PWR_LVL_N15 as usize;
+
+// the table ends with the controller's highest level, one value per level
+const _: () = assert!(TX_LEVEL_FIRST + TX_DBM.len() - 1 == sys::esp_power_level_t_ESP_PWR_LVL_P20 as usize);
+
+/// The index in [`TX_DBM`] of `dbm`: the highest level at or below it (the
+/// lowest if none is).
 fn tx_level_index(dbm: i32) -> usize {
     TX_DBM.iter().rposition(|&d| i32::from(d) <= dbm).unwrap_or(0)
 }
@@ -419,9 +434,9 @@ pub(crate) fn round_tx_dbm(dbm: i32) -> i8 {
     TX_DBM[tx_level_index(dbm)]
 }
 
-/// The setting's dBm as the controller's level.
+/// The setting's dBm as the controller's level (`esp_power_level_t`).
 fn tx_level(dbm: i8) -> usize {
-    tx_level_index(dbm.into())
+    TX_LEVEL_FIRST + tx_level_index(dbm.into())
 }
 
 /// The error code of a result (0: none).
@@ -668,7 +683,8 @@ fn stop_advertising() {
 fn start_advertising_set(inst: u8, p: Proto, c: &Settings) -> Result<(), NimbleError> {
     let own_address_type = if inst == 0 { OWN_ADDR_TYPE.load(SeqCst) } else { nimble::OWN_ADDRESS_RANDOM };
     // the events of the set, and of the link through it, carry the protocol
-    nimble::adv_configure::<Host>(inst, own_address_type, usize::from(p as u8))?;
+    let tx_dbm = round_tx_dbm(c.tx_power().into());
+    nimble::adv_configure::<Host>(inst, own_address_type, tx_dbm, usize::from(p as u8))?;
     if inst > 0 {
         nimble::adv_set_random_address(inst, proto_addr(p))?;
     }
@@ -748,7 +764,9 @@ impl nimble::Host for Host {
         match event {
             GapEvent::Connect { status, conn } => on_connect(status, conn, arg),
             GapEvent::Disconnect { conn, reason } => on_disconnect(conn, reason),
-            GapEvent::Subscribe { conn, attr, notify, was_notifying } => on_subscribe(conn, attr, notify, was_notifying),
+            GapEvent::Subscribe { conn, attr, notify, was_notifying } => {
+                on_subscribe(conn, attr, notify, was_notifying)
+            }
             GapEvent::Mtu { conn, mtu } => on_mtu(conn, mtu),
             GapEvent::AdvComplete { reason } => on_adv_complete(reason),
             GapEvent::Other => {}
@@ -763,7 +781,6 @@ impl nimble::Host for Host {
         adv_reconcile();
     }
 }
-
 
 /// Start the BLE management service.  Call once, from a
 /// task other than the card task, after the card task serves

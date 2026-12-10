@@ -31,7 +31,8 @@ pub(crate) fn layout(im: &Image) -> String {
     im.pages.iter().map(|p| format!("{}:{}", p.start, p.len())).collect::<std::vec::Vec<_>>().join(",")
 }
 
-pub(crate) const EID: [u8; 16] = [0x89, 0x04, 0x90, 0x32, 0x12, 0x34, 0x51, 0x23, 0x45, 0x12, 0x34, 0x56, 0x78, 0x90, 0x12, 0x35];
+pub(crate) const EID: [u8; 16] =
+    [0x89, 0x04, 0x90, 0x32, 0x12, 0x34, 0x51, 0x23, 0x45, 0x12, 0x34, 0x56, 0x78, 0x90, 0x12, 0x35];
 
 /// The images of the storage and FCP vectors (built by the Rust code; the
 /// vectors check them against the C core's).
@@ -71,7 +72,8 @@ impl Store {
 
     /// The storage as the vectors' "state" lines write it.
     pub(crate) fn state(&self) -> String {
-        let lst: std::vec::Vec<String> = self.data.iter().map(|(k, v)| format!("{}={}/{}", k, v.len(), &sha_hex(v)[..16])).collect();
+        let lst: std::vec::Vec<String> =
+            self.data.iter().map(|(k, v)| format!("{}={}/{}", k, v.len(), &sha_hex(v)[..16])).collect();
         format!("{} {}", self.data.len(), &sha_hex(lst.join(" ").as_bytes())[..24])
     }
 }

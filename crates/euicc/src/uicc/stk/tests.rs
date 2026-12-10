@@ -93,6 +93,7 @@ fn commands() {
     assert!(!GeneralResult::HELP_REQUIRED.is_user_ending() && !GeneralResult(0x20).is_performed());
     assert!(TerminalResponse::parse(&[0x81, 2, 7, 0x24, 0x83, 1, 0]).is_none()); // short details
     assert!(TerminalResponse::parse(&[0x81, 3, 7, 0x24, 0, 0x83]).is_none()); // malformed
+
     // review: a two-byte tag is none of the one-byte tags ('9F0B' is not SMS TPDU)
     let tag = |b: &[u8]| Tag::of(&crate::tlv::Tlv::parse(b).unwrap());
     assert_eq!((tag(&[0x8B, 0x00]), tag(&[0x0B, 0x00])), (Tag::SMS_TPDU, Tag::SMS_TPDU));
@@ -144,7 +145,8 @@ fn menu_off_during_a_dialog() {
         command[at..at + 5].to_vec()
     };
     // the terminal response to a fetched command, with `result`
-    let terminal_response = |command: &[u8], result: u8| format!("801400000C{}820282818301{result:02X}", hex::encode(details(command)));
+    let terminal_response =
+        |command: &[u8], result: u8| format!("801400000C{}820282818301{result:02X}", hex::encode(details(command)));
     let menu = x(&mut e, "8012000000").data;
     assert_eq!(x(&mut e, &terminal_response(&menu, 0)).sw, Sw::OK);
     assert!(x(&mut e, "80C2000009D30782020181900102").sw.sw1() == 0x91, "the Bluetooth menu");

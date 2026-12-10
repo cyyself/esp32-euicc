@@ -1,6 +1,6 @@
 # esp32-euicc
 
-Firmware that turns an ESP32-S3 into a **consumer eUICC** (GSMA SGP.22 v2.2.2).
+Firmware that turns an ESP32-S3 or ESP32-C6 into a **consumer eUICC** (GSMA SGP.22 v2.2.2).
 Wire it to the SIM contacts of a phone, modem or card reader and it behaves like
 an eSIM: an LPA ([lpac], a phone's LPA, [NekokoLPA2], …) downloads profiles from
 an SM-DP+ and enables, disables and deletes them, and the enabled profile works
@@ -29,9 +29,9 @@ identity you provision.
   needed).
 * **Over the air:** SMS-PP with SCP80, RFM and RAM (ETSI TS 102 225 / 226).
 * **Managed from three sides at once:** the SIM contacts, **USB** (a CCID
-  reader with the card inserted, for PC/SC and lpac) and **Bluetooth LE**
-  (BLE-eSIM, 9eSIM, ESTKme, ESTKme RED, BeeSIM: the protocols NekokoLPA2
-  speaks).
+  reader with the card inserted, for PC/SC and lpac; ESP32-S3 only, the
+  ESP32-C6 has no USB OTG) and **Bluetooth LE** (BLE-eSIM, 9eSIM, ESTKme,
+  ESTKme RED, BeeSIM: the protocols NekokoLPA2 speaks).
 * **In a phone:** a SIM Toolkit menu to switch profiles and control Bluetooth,
   and ARA-M rules so Android LPA apps can reach the eUICC.
 * **Java Card applets** from profile packages and RAM, with the UICC toolkit
@@ -43,20 +43,23 @@ used: [docs/features.md](docs/features.md).
 
 ## Quick start
 
-You need an ESP32-S3 (PSRAM optional), ESP-IDF v6.1 in `~/esp-idf-v6.1`, and the
-Rust Xtensa toolchain from [espup](https://github.com/esp-rs/espup). Read
-[docs/hardware.md](docs/hardware.md) before wiring anything: the ESP32-S3 is
-3.3 V only.
+You need an ESP32-S3 (PSRAM optional) or an ESP32-C6, ESP-IDF v6.1 in
+`~/esp-idf-v6.1`, and the Rust toolchain from [espup](https://github.com/esp-rs/espup)
+(Xtensa and RISC-V). Read [docs/hardware.md](docs/hardware.md) before wiring
+anything: the ESP32 is 3.3 V only.
+
+Each chip has its folder under `firmware/` (`esp32s3`, `esp32c6`), with the
+shared sources in `firmware/src`:
 
 ```sh
-cd firmware && . ./env.sh
-cargo build --release && ./mkimage.sh        # target/xtensa-esp32s3-espidf/release/esp32-euicc-fw.bin
-cd .. && tools/flash_euicc.py -p /dev/ttyUSB0  # erases the card, flashes, gives the board its own EID and BLE password
+cd firmware/esp32s3 && . ../env.sh             # or firmware/esp32c6
+cargo build --release && ../mkimage.sh         # target/xtensa-esp32s3-espidf/release/esp32-euicc-fw.bin
+cd ../.. && tools/flash_euicc.py -p /dev/ttyUSB0   # (--chip esp32c6) erases the card, flashes, gives the board its own EID and BLE password
 ```
 
 `flash_euicc.py --sgp26` keeps the SGP.26 test identity instead. To update the
 firmware later without touching the card's data, flash only the app at 0x10000.
-On the serial console (UART0, 115200 baud), `selftest` checks the core and
+On the serial console (UART0 at 115200 baud; on the ESP32-C6 its USB port), `selftest` checks the core and
 `status` shows the profiles.
 
 Then manage it with lpac, through a card reader or the board's own USB reader:
@@ -67,7 +70,7 @@ lpac profile download -s testsmdpplus1.example.com -m TS48v5_SAIP2.3_NoBERTLV
 lpac profile enable <ICCID>
 ```
 
-On Linux, libccid needs the board's VID/PID once
+On Linux, libccid needs the board's VID/PID once (ESP32-S3)
 ([docs/usage.md](docs/usage.md#over-usb-built-in-ccid-reader)). Over Bluetooth,
 NekokoLPA2 finds the card as `BLE-eSIM-ESP32-…`; `ble` on the console shows the
 password.
@@ -90,7 +93,8 @@ password.
 ```
 crates/euicc/        the eUICC core (Rust, no_std + alloc), hardware-independent
 crates/euicc-host/   the core as a C library for the Python tests
-firmware/            the ESP32-S3 firmware: ISO 7816 driver, NVS storage, USB CCID, BLE, console
+firmware/            the firmware: ISO 7816 driver, NVS storage, USB CCID, BLE, console (src/);
+                     a folder per chip: esp32s3, esp32c6, esp32c3 (QEMU only)
 host/                Python around the core: shells, the CCID twin, the test suites
 tools/               provisioning, profile and certificate generators, lpac bridge, BLE clients
 certs/sgp26-v1.5/    the GSMA SGP.26 test certificates

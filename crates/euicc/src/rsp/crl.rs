@@ -830,7 +830,10 @@ impl CrlStore {
         // their parts are those of different CRLs
         let is_delta = crl.base.is_some();
         let pending_is_other = |v: &Version| {
-            !v.is_used() || !compare_uint(v.number(), number).is_eq() || v.total_parts != total || v.is_delta() != is_delta
+            !v.is_used()
+                || !compare_uint(v.number(), number).is_eq()
+                || v.total_parts != total
+                || v.is_delta() != is_delta
         };
         if let Some(base) = crl.base {
             // delta: on top of a complete base CRL at least as recent as its BaseCRLNumber
@@ -884,7 +887,8 @@ impl CrlStore {
             next.cis[ci].pending = Version::default();
             next.cis[ci].in_force = Version::new(number, 0);
             next.apply(ci, Generation::InForce, &crl)?;
-        } else if !in_force.is_used() || (vs_in_force.is_eq() && in_force.total_parts == total && !in_force.is_delta()) {
+        } else if !in_force.is_used() || (vs_in_force.is_eq() && in_force.total_parts == total && !in_force.is_delta())
+        {
             // the first CRL, or more parts of the one in force: collected in place
             if !in_force.is_used() {
                 next.cis[ci].in_force = Version::new(number, total);
@@ -1179,8 +1183,8 @@ mod tests {
     /// (NIST; its published private key).
     fn resigned(crl: &[u8], edit: impl Fn(Vec<Tlv<'_>>) -> Vec<Vec<u8>>) -> Vec<u8> {
         const SK_CI_NIST: [u8; 32] = [
-            0xaa, 0xe5, 0x25, 0x06, 0x06, 0x35, 0xa4, 0xbc, 0x32, 0xe9, 0xc4, 0xb9, 0xb4, 0xdd, 0x00, 0xc9, 0x7a, 0xb7, 0xbd,
-            0xb9, 0xc6, 0x22, 0xfd, 0x17, 0x5c, 0xc7, 0x28, 0xa2, 0x93, 0x4d, 0x74, 0x4e,
+            0xaa, 0xe5, 0x25, 0x06, 0x06, 0x35, 0xa4, 0xbc, 0x32, 0xe9, 0xc4, 0xb9, 0xb4, 0xdd, 0x00, 0xc9, 0x7a, 0xb7,
+            0xbd, 0xb9, 0xc6, 0x22, 0xfd, 0x17, 0x5c, 0xc7, 0x28, 0xa2, 0x93, 0x4d, 0x74, 0x4e,
         ];
         let request = Tlv::parse(crl).unwrap();
         let list = request.children().next().unwrap();
@@ -1214,8 +1218,10 @@ mod tests {
                 .map(|t| match t.tag {
                     Tag(0xA0) => {
                         let extensions = t.children().next().unwrap();
-                        let delta = |x: &Tlv<'_>| x.children().next().is_some_and(|o| o.val == oid::DELTA_CRL_INDICATOR);
-                        let kept: Vec<u8> = extensions.children().filter(|x| !delta(x)).flat_map(|x| x.raw.to_vec()).collect();
+                        let delta =
+                            |x: &Tlv<'_>| x.children().next().is_some_and(|o| o.val == oid::DELTA_CRL_INDICATOR);
+                        let kept: Vec<u8> =
+                            extensions.children().filter(|x| !delta(x)).flat_map(|x| x.raw.to_vec()).collect();
                         crate::tlv::tlv(Tag(0xA0), &crate::tlv::tlv(der::SEQUENCE, &kept))
                     }
                     _ => t.raw.to_vec(),
@@ -1227,7 +1233,8 @@ mod tests {
             e.crl.load();
             assert_eq!(hex::encode(load(&mut e, &td("sgp26_06.der"))), "bf3502a000");
             assert!(revoked(&e, &dpauth), "revoked by CRL 6");
-            let (first, second) = if staged_first { (&full7_p1, td("delta7_p2.der")) } else { (&td("delta7_p2.der"), full7_p1.clone()) };
+            let (first, second) =
+                if staged_first { (&full7_p1, td("delta7_p2.der")) } else { (&td("delta7_p2.der"), full7_p1.clone()) };
             // the other part of the same number and total, of the other kind: still
             // the other part missing
             let (missing_2, missing_1) = ("bf3509a007a0053003800102", "bf3509a007a0053003800101");

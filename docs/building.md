@@ -3,29 +3,47 @@
 ## Requirements and build
 
 ESP-IDF **v6.1** (tested with v6.1.1 in `~/esp-idf-v6.1`; `EUICC_IDF_PATH` names another
-checkout, and v5.5 still builds), the Rust Xtensa toolchain from
-[espup](https://github.com/esp-rs/espup) and an ESP32-S3, PSRAM optional (tested on an
-N16R8 module: 16 MB flash, 8 MB octal PSRAM):
+checkout, and v5.5 still builds), the Rust toolchain from
+[espup](https://github.com/esp-rs/espup) (its `esp` toolchain builds both Xtensa and
+RISC-V) and one of:
+
+* an **ESP32-S3**, PSRAM optional (tested on an N16R8 module: 16 MB flash, 8 MB octal
+  PSRAM): SIM contacts, USB CCID reader, BLE;
+* an **ESP32-C6** (4 MB flash or more): SIM contacts and BLE. It has no USB OTG, so
+  no CCID reader, and no PSRAM ([below](#the-esp32-c6)).
+
+The sources are shared (`firmware/src`, `firmware/build.rs`, the Kconfig component in
+`firmware/components`); each chip has a folder with its Cargo project:
+
+| Folder | Chip | Rust target | |
+|---|---|---|---|
+| `firmware/esp32s3` | ESP32-S3 | `xtensa-esp32s3-espidf` | USB CCID (TinyUSB), PSRAM |
+| `firmware/esp32c6` | ESP32-C6 | `riscv32imac-esp-espidf` | |
+| `firmware/esp32c3` | ESP32-C3 | `riscv32imc-esp-espidf` | QEMU only ([testing.md](testing.md#the-firmware-in-qemu)) |
 
 ```sh
-cd firmware
-. ./env.sh               # ESP-IDF's GCC first in PATH, LIBCLANG_PATH, the partition table
-cargo build --release    # options: CONFIG_EUICC_... in sdkconfig.defaults (see below)
-./mkimage.sh             # target/xtensa-esp32s3-espidf/release: esp32-euicc-fw.bin (+ flash.bin for QEMU)
+cd firmware/esp32s3      # or firmware/esp32c6
+. ../env.sh              # ESP-IDF's GCC first in PATH, LIBCLANG_PATH, the partition table
+cargo build --release    # options: CONFIG_EUICC_... in the sdkconfig.defaults files (see below)
+../mkimage.sh            # target/<Rust target>/release: esp32-euicc-fw.bin (+ flash.bin for QEMU)
 ```
 
 * **env.sh** sources ESP-IDF's `export.sh` and sets `LIBCLANG_PATH` (bindgen) to
   espup's clang. ESP-IDF checks for its own GCC (esp-15.2.0 for 6.1.1), so espup's
   GCC must not come first in `PATH`. After switching ESP-IDF versions, run
   `cargo clean --release -p esp-idf-sys` once (CMake keeps the old compiler's path).
-  esp-idf-sys builds ESP-IDF itself; `esp_tinyusb` is an extra component (bindings:
-  `sys::tinyusb`).
+  esp-idf-sys builds ESP-IDF itself; on the ESP32-S3 `esp_tinyusb` is an extra
+  component (bindings: `sys::tinyusb`).
+* **sdkconfig:** `firmware/sdkconfig.defaults` has the options of every chip,
+  `firmware/<chip>/sdkconfig.defaults` the chip's own (CPU, PSRAM, BLE controller),
+  read after it (`esp_idf_sdkconfig_defaults` in the chip's `Cargo.toml`).
 * **C library:** `sdkconfig.defaults` keeps newlib (`CONFIG_LIBC_NEWLIB`): ESP-IDF 6
   defaults to picolibc, whose constants the `libc` crate in the Rust toolchain's std
   does not have.
 * **Partition table:** the root `partitions.csv` (factory app 1984 KB at 0x10000,
-  the "euicc" NVS partition 1 MB at 0x200000). ESP-IDF needs its absolute path,
-  so env.sh writes it into an sdkconfig fragment (`target/sdkconfig.partitions`).
+  the "euicc" NVS partition 1 MB at 0x200000), the same on every chip. ESP-IDF needs
+  its absolute path, so env.sh writes it into an sdkconfig fragment
+  (`firmware/target/sdkconfig.partitions`) that every chip folder reads.
 
 ## Build options
 
@@ -36,19 +54,21 @@ the SIM Toolkit menu, the dummy profile, the default SM-DP+ and root SM-DS addre
 `CONFIG_EUICC_PIN_COUNTER_FIRST` (off by default: when on, a PIN / PUK attempt is
 written to flash before the value is compared and restored when it matches, so a
 power cut can never give a wrong attempt back; one flash write per VERIFY).  Set them in
-`firmware/sdkconfig.defaults`, e.g. `CONFIG_EUICC_CLASS_IND=0x06`, and rebuild;
-`firmware/src/config.rs` reads them (esp-idf-sys passes values as `CONFIG_EUICC_*`
-constants, booleans as `esp_idf_euicc_*` cfgs, declared in `firmware/Cargo.toml`
-`[lints.rust]`).  The `qemu` Cargo feature switches USB and BLE off for QEMU.
+`firmware/sdkconfig.defaults` (every chip) or `firmware/<chip>/sdkconfig.defaults`,
+e.g. `CONFIG_EUICC_CLASS_IND=0x06`, and rebuild; defaults that differ by chip (the
+pins, BLE power) are marked in the Kconfig file.  `firmware/src/config.rs` reads
+them (esp-idf-sys passes values as `CONFIG_EUICC_*` constants, booleans as
+`esp_idf_euicc_*` cfgs, declared in `firmware/build.rs`).  The `qemu` Cargo feature
+switches USB and BLE off for QEMU.
 
 ## Flashing a board
 
 **One command per board** (after the build; needs `pip install esptool pyserial
-cryptography`): give the board's USB-UART port and every board gets its own
-identity.
+cryptography`): give the board's console port (its USB-UART port; the ESP32-C6's
+own USB port) and every board gets its own identity.
 
 ```sh
-tools/flash_euicc.py -p /dev/ttyUSB0
+tools/flash_euicc.py -p /dev/ttyUSB0           # an ESP32-S3; an ESP32-C6: --chip esp32c6
 #   EID           89999000380603920938366864612670
 #   BLE           BLE-eSIM-ESP32-86855A (BLE-eSIM)
 #   BLE password  85363647
@@ -65,7 +85,8 @@ it sets a **random BLE password**. The values are printed and saved in
   `--password P`, `--sgp26` (the SGP.26 test identity), `--build DIR` (the
   images from another build directory).
 * **Updating** a board's firmware: flash only the app, `esptool.py write_flash 0x10000
-  firmware/target/xtensa-esp32s3-espidf/release/esp32-euicc-fw.bin` (nothing erased).
+  firmware/esp32s3/target/xtensa-esp32s3-espidf/release/esp32-euicc-fw.bin` (ESP32-C6:
+  `firmware/esp32c6/target/riscv32imac-esp-espidf/release/esp32-euicc-fw.bin`; nothing erased).
   The stored data keeps its format, also from the C firmware (branch `legacy-c`):
   the identity, profiles, applets, BLE and menu settings stay (the toolkit
   registry and applet access domains excepted, see [features.md](features.md#not-implemented)).
@@ -75,7 +96,7 @@ it sets a **random BLE password**. The values are printed and saved in
 
 ## Memory: PSRAM is optional
 
-**PSRAM is optional.** Tested on the N16R8 board with the Rust firmware built
+On the ESP32-S3 **PSRAM is optional** (the ESP32-C6 has none). Tested on the N16R8 board with the Rust firmware built
 without PSRAM (`CONFIG_SPIRAM=n`, ESP-IDF 6.1.1), BLE advertising and the USB
 reader running: a TS.48 profile downloaded through the router's modem, enabled,
 switched back from and deleted over USB, and lpac over BLE, with at least 53 KB
@@ -127,17 +148,21 @@ any setting (`CONFIG_SPIRAM_IGNORE_NOTFOUND`).
 
 ## The console
 
-The console (UART0, 115200 baud) accepts:
+The console (UART0 at 115200 baud; on the ESP32-C6 its USB port) accepts:
 * `status` (profiles, CLK, internal RAM and PSRAM), `eid`, `selftest`,
   `factory-reset`, `log <0-3>` and `aram [<sha1,...>|-]`;
 * `id`, `prov ...` and `ble ...` (see [provisioning.md](provisioning.md));
 * `apdu <hex>` / `cardreset` / `flush` for scripted APDU access while no
   terminal is connected.
 
-The native USB port (GPIO19/20) is used by the CCID reader, so the console is on
-UART0: use the board's USB-UART port for flashing and the console (e.g.
-`python -m serial.tools.miniterm /dev/ttyUSB0 115200`). To flash through the
-native port, hold BOOT while resetting.
+The console is on UART0: use the board's USB-UART port for flashing and the
+console (e.g. `python -m serial.tools.miniterm /dev/ttyUSB0 115200`). On the
+ESP32-S3 the native USB port (GPIO19/20) is the CCID reader; to flash through it,
+hold BOOT while resetting. On the ESP32-C6 the console and the logs are on its own
+USB port (USB Serial/JTAG, GPIO12/13), which also flashes it: boards with only that
+port (such as many ESP32-C6FH4 boards) need nothing else; on an ESP32-C6-DevKitC-1
+use the connector labelled "USB", not "UART". Output nobody reads on that port is
+dropped, not waited for, so a board without a computer runs as usual.
 
 ## First steps after flashing
 
@@ -146,5 +171,29 @@ Type `selftest` on the console. It runs the core self test
 APDUs, storage). There is no loopback test of the ISO 7816 pin driver, so check
 the wiring with a phone or a reader ([hardware.md](hardware.md)).
 
-Read [hardware.md](hardware.md) before connecting anything. The ESP32-S3
+Read [hardware.md](hardware.md) before connecting anything. The ESP32
 is 3.3 V only: never connect it directly to a 5 V (class A) reader.
+
+## The ESP32-C6
+
+The ESP32-C6 build (`firmware/esp32c6`) runs the same card: SIM contacts, BLE
+management, the console, Java Card applets. What differs from the ESP32-S3:
+
+* **No USB CCID reader:** the C6's USB port is a fixed USB Serial/JTAG device
+  without USB OTG, so `CONFIG_EUICC_USB_CCID` is not available. Manage the card
+  over BLE, through a reader or phone on its SIM contacts, or with the console's
+  `apdu` command.
+* **Pins:** I/O GPIO18, CLK GPIO19, RST GPIO20 by default ([hardware.md](hardware.md)).
+  The SIM I/O line uses UART1 (the C6 has no UART2), CLK is counted by its PCNT as
+  on the S3.
+* **BLE transmit power:** −15 to +20 dBm (the S3: −24 to +20); the default is the
+  lowest, −15 dBm.
+* **One core** at 160 MHz, 512 KB of RAM and no PSRAM: tasks the S3 pins to its
+  second core run on the only one.
+* **The console** is on the C6's USB port (USB Serial/JTAG), not UART0
+  (`CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG` in `firmware/esp32c6/sdkconfig.defaults`):
+  the same port flashes the board.
+
+It is built and run in QEMU only as its RISC-V twin, the ESP32-C3 build
+(`firmware/esp32c3`): Espressif's QEMU has no ESP32-C6 machine. Check it on a
+board before relying on it ([testing.md](testing.md#the-firmware-in-qemu)).

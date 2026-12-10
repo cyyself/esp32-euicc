@@ -483,7 +483,12 @@ impl Euicc {
     /// packet is checked but cannot raise it: anyone could send one with the
     /// highest counter and block the key set.  Stored before the command runs
     /// ([`store_ota_counter`](Self::store_ota_counter)).
-    fn check_ota_counter(&self, header: &CommandHeader, checksum: bool, config: &PacketConfig) -> Result<bool, PorStatus> {
+    fn check_ota_counter(
+        &self,
+        header: &CommandHeader,
+        checksum: bool,
+        config: &PacketConfig,
+    ) -> Result<bool, PorStatus> {
         let mode = header.spi.command.counter();
         let (rx, last) = (header.counter.value(), config.counter.value());
         if mode.is_checked() {

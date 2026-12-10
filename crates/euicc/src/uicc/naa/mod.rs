@@ -417,7 +417,8 @@ impl Euicc {
 
     /// The authCounterMax file of the profile, if it has one.
     fn auth_counter_node(&self) -> Option<NodeId> {
-        self.fs.find(|x| x.typ == FileType::Internal && x.fid == FID_INT_AUTHCNT && x.size as usize >= AuthCounter::SIZE)
+        self.fs
+            .find(|x| x.typ == FileType::Internal && x.fid == FID_INT_AUTHCNT && x.size as usize >= AuthCounter::SIZE)
     }
 
     /// The AKA of RAND and AUTN (TS 33.102 6.3.3) with the parameters of node
@@ -485,7 +486,15 @@ impl Euicc {
     }
 
     /// Bootstrapping: DD L RAND L AUTN -> DB L RES (CK and IK stay in the card as Ks).
-    fn gba_bootstrapping(&mut self, adf: NodeId, slot: usize, files: &GbaFiles, aka_node: NodeId, aka: &Aka<'_>, data: &[u8]) -> CmdResult {
+    fn gba_bootstrapping(
+        &mut self,
+        adf: NodeId,
+        slot: usize,
+        files: &GbaFiles,
+        aka_node: NodeId,
+        aka: &Aka<'_>,
+        data: &[u8],
+    ) -> CmdResult {
         let autn = autn_len(aka.mac_len());
         if data.len() < 3 + RAND_LEN + autn || data[1] as usize != RAND_LEN || data[2 + RAND_LEN] as usize != autn {
             return Err(Sw::WRONG_DATA);
@@ -534,7 +543,10 @@ impl Euicc {
         let impi = &data[3 + naf_len..];
         let fs_slot = self.fs.slot;
         // no bootstrapping (in this profile): the terminal bootstraps first
-        let b = self.naa.gba[slot].as_ref().filter(|b| b.adf == adf && b.slot == fs_slot).ok_or(Sw::CONDITIONS_NOT_SATISFIED)?;
+        let b = self.naa.gba[slot]
+            .as_ref()
+            .filter(|b| b.adf == adf && b.slot == fs_slot)
+            .ok_or(Sw::CONDITIONS_NOT_SATISFIED)?;
         let mut ext = gba_kdf(b.ks(), b"gba-me", &b.rand, impi, naf);
         let mut int = gba_kdf(b.ks(), b"gba-u", &b.rand, impi, naf);
         int.fill(0); // Ks_int_NAF: for applets of a GBA-U API (none)
@@ -570,7 +582,13 @@ impl Euicc {
         let rl = list.record_len as usize;
         let records = self.fs.content(nl);
         let record = |i: usize| records.get(i * rl..(i + 1) * rl).unwrap_or(&[]);
-        let this_naf = |r: &[u8]| r.len() >= 2 && r[0] == tag::GBANL_NAF_ID && r[1] as usize == naf_len && 2 + naf_len <= rl && r[2..2 + naf_len] == *naf;
+        let this_naf = |r: &[u8]| {
+            r.len() >= 2
+                && r[0] == tag::GBANL_NAF_ID
+                && r[1] as usize == naf_len
+                && 2 + naf_len <= rl
+                && r[2..2 + naf_len] == *naf
+        };
         let pick = (0..list.record_count as usize)
             .find(|&i| this_naf(record(i)))
             .or_else(|| (0..list.record_count as usize).find(|&i| record(i).first() == Some(&UNUSED)));

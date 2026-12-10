@@ -4,6 +4,7 @@
 use super::*;
 use crate::crypto::{self, Curve};
 use crate::es10::tests::{rsp_keys, RSP_LOCK};
+use crate::rsp::profiles::SlotId;
 use crate::tlv::{self, Tag, TlvIter};
 use crate::transport::t0::{CommandData, Header};
 use crate::uicc::fs::NodeFlags;
@@ -11,7 +12,6 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use std::println;
-use crate::rsp::profiles::SlotId;
 
 /// Profile slot `n`.
 fn slot(n: usize) -> SlotId {
@@ -860,7 +860,8 @@ fn authenticate_without_journal_changes_nothing() {
     let _j = crate::javacard::test_support::LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let (mut e, auth) = usim_card_and_3g_auth();
     e.flush();
-    let file = |e: &Euicc, fid| e.fs.content(e.fs.find(|x| x.typ == FileType::Internal && x.fid == fid).unwrap()).to_vec();
+    let file =
+        |e: &Euicc, fid| e.fs.content(e.fs.find(|x| x.typ == FileType::Internal && x.fid == fid).unwrap()).to_vec();
     let (aka, count) = (file(&e, FID_INT_AKA), file(&e, FID_INT_AUTHCNT));
     {
         let _f = crate::platform::testing::fail_storage();

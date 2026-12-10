@@ -199,7 +199,11 @@ impl AkaParams {
         let algorithm = self.algorithm()?;
         let runs = match algorithm {
             Algorithm::Milenage => self.klen == KEY_128,
-            Algorithm::Tuak => (self.klen == KEY_128 || self.klen == KEY_256) && tuak::res_len(self).is_some() && tuak::mac_len(self).is_some(),
+            Algorithm::Tuak => {
+                (self.klen == KEY_128 || self.klen == KEY_256)
+                    && tuak::res_len(self).is_some()
+                    && tuak::mac_len(self).is_some()
+            }
             Algorithm::Test => true,
         };
         runs.then_some(Aka { params: self, algorithm })
@@ -540,7 +544,15 @@ mod tests {
 
     #[test]
     fn aka_params_layout() {
-        let mut p = AkaParams { algo: Algorithm::Tuak as u8, opts: 0x49, klen: 32, sqn_opts: 6, keccak: 3, rfu: [0xAA, 0xBB], ..Default::default() };
+        let mut p = AkaParams {
+            algo: Algorithm::Tuak as u8,
+            opts: 0x49,
+            klen: 32,
+            sqn_opts: 6,
+            keccak: 3,
+            rfu: [0xAA, 0xBB],
+            ..Default::default()
+        };
         for i in 0..32 {
             p.k[i] = i as u8;
             p.opc[i] = 0x80 | i as u8;

@@ -1,15 +1,17 @@
-CONFIG_IDF_TARGET="esp32s3"
+# The options of every chip.  firmware/<chip>/sdkconfig.defaults adds the chip's
+# own (CPU, PSRAM, Bluetooth controller) and may override these: it is read after
+# this file (firmware/<chip>/Cargo.toml, esp_idf_sdkconfig_defaults).
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
 
-CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
 CONFIG_FREERTOS_HZ=1000
 CONFIG_COMPILER_OPTIMIZATION_PERF=y
 # newlib, not picolibc (the default since ESP-IDF 6.0): the libc of the Rust
 # toolchain's std has newlib's values (esp-idf-sys BUILD-OPTIONS.md, espidf_picolibc)
 CONFIG_LIBC_NEWLIB=y
-# The console is UART0 only: TinyUSB takes the native USB port for the CCID reader
-# at start-up, so a USB-Serial-JTAG secondary console is of no use.  (ESP-IDF 6.1's
-# connection monitor for it reconfigures the PLL at start-up, which hangs in QEMU.)
+# The console is UART0 only.  On the ESP32-S3, TinyUSB takes the native USB port
+# for the CCID reader at start-up, so a USB-Serial-JTAG secondary console is of no
+# use; ESP-IDF 6.1's connection monitor for it also reconfigures the PLL at
+# start-up, which hangs in QEMU.
 CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
 
 # BLE management (9eSIM protocol): NimBLE peripheral only. With the radio on,
@@ -32,34 +34,9 @@ CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE=8192
 CONFIG_BT_NIMBLE_EXT_ADV=y
 CONFIG_BT_NIMBLE_MAX_EXT_ADV_INSTANCES=4
 CONFIG_BT_NIMBLE_EXT_ADV_MAX_SIZE=31
-# BLE sized for a peripheral with one connection and up to 4 advertising sets
-# (no scanning): about 20 KB less internal RAM than the defaults, which a board
-# without PSRAM needs for installing profiles
-CONFIG_BT_CTRL_BLE_SCAN=n
-CONFIG_BT_CTRL_BLE_SCAN_DUPL=n
-# a legacy-PDU advertising set takes two controller activities (measured on
-# the board: 6 run three sets): four sets need 8
-CONFIG_BT_CTRL_BLE_MAX_ACT=8
-CONFIG_BT_CTRL_BLE_SECURITY_ENABLE=n
-CONFIG_BT_NIMBLE_MSYS_1_BLOCK_COUNT=8
-CONFIG_BT_NIMBLE_MSYS_2_BLOCK_COUNT=12
-CONFIG_BT_NIMBLE_TRANSPORT_ACL_FROM_LL_COUNT=12
-CONFIG_BT_NIMBLE_TRANSPORT_EVT_COUNT=15
-CONFIG_BT_NIMBLE_TRANSPORT_EVT_DISCARD_COUNT=4
 CONFIG_BT_NIMBLE_PERIODIC_ADV_SYNC_TRANSFER=n
 CONFIG_BT_NIMBLE_WHITELIST_SIZE=1
 
-# PSRAM (optional): used when present, for large profiles; a TS.48-size
-# profile installs in internal RAM (about 42 KB beyond the enabled profile's
-# image, see README "PSRAM is optional").  Octal PSRAM as on N16R8 / N8R8
-# modules; quad-PSRAM modules (e.g. N8R2) need CONFIG_SPIRAM_MODE_QUAD=y.
-# Boards without PSRAM boot (IGNORE_NOTFOUND) and use internal RAM.
-CONFIG_SPIRAM=y
-CONFIG_SPIRAM_MODE_OCT=y
-CONFIG_SPIRAM_IGNORE_NOTFOUND=y
-CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096
-# the boot-time PSRAM test adds ~0.7 s before the card can answer a reset
-CONFIG_SPIRAM_MEMTEST=n
 # Rust std on ESP-IDF
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
 CONFIG_PTHREAD_TASK_STACK_SIZE_DEFAULT=8192

@@ -1,11 +1,13 @@
-//! ISO/IEC 7816-3 card side on the ESP32-S3: the hardware of the SIM contacts
+//! ISO/IEC 7816-3 card side on the ESP32: the hardware of the SIM contacts
 //! (the protocol, ATR / PPS / T=0, is the core's T=0 engine).
 //!
 //!  - I/O (C7): one GPIO, open-drain, used for UART TX *and* RX (half duplex,
 //!    8 data bits, even parity, 2 stop bits = 12 etu character frame).  Every
 //!    transmitted byte is also received; the echo is read back and discarded.
 //!  - CLK (C3): input to PCNT; the frequency f is measured after each reset and
-//!    the UART bit rate is set to f * D / F (1 etu = F / (D * f)).
+//!    the UART bit rate is set to f * D / F (1 etu = F / (D * f)).  A chip
+//!    without PCNT (the ESP32-C3 of the QEMU build) uses the build's fixed
+//!    frequency (`CONFIG_EUICC_FIXED_CLK_HZ`).
 //!  - RST (C2): GPIO interrupt; RST low = card deactivated / reset.
 //!
 //! While the card works on a command the terminal's work waiting time is kept
@@ -15,17 +17,21 @@ use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError, TryLockError};
 use std::time::Duration;
 
-use esp_idf_svc::hal::pcnt::PcntUnitDriver;
+#[cfg(esp_idf_soc_pcnt_supported)]
 use esp_idf_svc::hal::delay::Ets;
+#[cfg(esp_idf_soc_pcnt_supported)]
+use esp_idf_svc::hal::pcnt::PcntUnitDriver;
 use esp_idf_svc::sys::{self, EspError};
 use esp_idf_svc::timer::{EspTaskTimerService, EspTimer};
 use euicc::transport::t0::{T0Error, T0Io};
 
 use crate::config;
 use crate::idf::gpio::{self, EdgeLatch, Mode, Pin, Pull};
+#[cfg(esp_idf_soc_pcnt_supported)]
+use crate::idf::pcnt;
 use crate::idf::rtos::{self, TaskHandle};
 use crate::idf::uart::Uart;
-use crate::idf::{pcnt, StepError};
+use crate::idf::StepError;
 
 const PIN_IO: Pin = config::IO_GPIO;
 const PIN_CLK: Pin = config::CLK_GPIO;
@@ -58,8 +64,10 @@ const HEADER_LEN: usize = 5;
 
 /// The CLK measurement window after RST rises (the ATR is due within 40000
 /// clock cycles of RST, ISO/IEC 7816-3 6.2: 8 ms at 5 MHz).
+#[cfg(esp_idf_soc_pcnt_supported)]
 const CLK_WINDOW_US: u32 = 1500;
 /// 1.5 ms of a 20 MHz clock (30000 edges) stays below the CLK counter's limit.
+#[cfg(esp_idf_soc_pcnt_supported)]
 const PCNT_HIGH_LIMIT: i32 = i16::MAX as i32;
 
 /// The bit rate before the first session (each activation sets the rate from
@@ -259,6 +267,7 @@ fn setup_rst() -> Result<(), SetupError> {
 }
 
 /// CLK: a PCNT unit counting its rising edges.
+#[cfg(esp_idf_soc_pcnt_supported)]
 fn setup_clk_counter() -> Result<PcntUnitDriver<'static>, SetupError> {
     pcnt::edge_counter(PIN_CLK, PCNT_HIGH_LIMIT).map_err(|error| StepError { step: "CLK counter", error })
 }
@@ -276,6 +285,7 @@ fn setup_null_timer() -> Result<(), SetupError> {
 /// The SIM contacts.
 pub(crate) struct Sim {
     uart: Uart,
+    #[cfg(esp_idf_soc_pcnt_supported)]
     clk_counter: PcntUnitDriver<'static>,
     /// the session's CLK frequency (0 before the first one)
     clk_hz: u32,
@@ -287,13 +297,25 @@ impl Sim {
     /// from the card task: it receives the RST notifications.
     pub(crate) fn new() -> Result<Sim, SetupError> {
         setup_rst()?;
-        let uart =
-            Uart::install_one_wire(config::UART_NUM, PIN_IO, UART_INITIAL_BAUD, UART_RX_BUFFER, UART_RX_TIMEOUT_CHARACTERS)?;
+        let uart = Uart::install_one_wire(
+            config::UART_NUM,
+            PIN_IO,
+            UART_INITIAL_BAUD,
+            UART_RX_BUFFER,
+            UART_RX_TIMEOUT_CHARACTERS,
+        )?;
         let _ = UART.set(uart);
+        #[cfg(esp_idf_soc_pcnt_supported)]
         let clk_counter = setup_clk_counter()?;
         setup_null_timer()?;
         log::info!(target: "iso7816", "card interface ready: IO=GPIO{PIN_IO} CLK=GPIO{PIN_CLK} RST=GPIO{PIN_RST}");
-        Ok(Sim { uart, clk_counter, clk_hz: 0, rate: RATE_DEFAULT })
+        Ok(Sim {
+            uart,
+            #[cfg(esp_idf_soc_pcnt_supported)]
+            clk_counter,
+            clk_hz: 0,
+            rate: RATE_DEFAULT,
+        })
     }
 
     pub(crate) fn rst_high(&self) -> bool {
@@ -318,6 +340,7 @@ impl Sim {
     }
 
     /// The CLK frequency over 1.5 ms (or the fixed one of the build).
+    #[cfg(esp_idf_soc_pcnt_supported)]
     pub(crate) fn measure_clk(&self) -> u32 {
         if let Some(hz) = config::FIXED_CLK_HZ {
             return hz;
@@ -331,6 +354,13 @@ impl Sim {
             return 0;
         }
         (i64::from(count) * 1_000_000 / (end - start)) as u32
+    }
+
+    /// The fixed CLK frequency of the build: no pulse counter to measure it
+    /// (`CONFIG_EUICC_FIXED_CLK_HZ` has a default for such a chip).
+    #[cfg(not(esp_idf_soc_pcnt_supported))]
+    pub(crate) fn measure_clk(&self) -> u32 {
+        config::FIXED_CLK_HZ.unwrap_or(CLK_HZ_ASSUMED)
     }
 
     /// The clock the timings are computed for.

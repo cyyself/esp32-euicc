@@ -7,7 +7,6 @@ pub mod t0;
 
 use alloc::vec::Vec;
 
-
 /// An interface of the card.  Each has its own logical channels and its own
 /// GET RESPONSE state, so a host (a PC over USB, a phone app over BLE) can
 /// use the card while a terminal uses it through the SIM contacts.

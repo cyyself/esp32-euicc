@@ -182,8 +182,9 @@ class BleShell:
 
 
 class QemuShell:
-    """The ESP32-S3 firmware in QEMU (console APDU interface).  flash is used
-    in place, so the eUICC state persists between lpac invocations."""
+    """The firmware in QEMU (console APDU interface; ESP32-S3, or ESP32-C3 for
+    the RISC-V build).  flash is used in place, so the eUICC state persists
+    between lpac invocations."""
 
     def __init__(self, flash):
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'host', 'tests'))
@@ -212,7 +213,7 @@ def main():
     ap.add_argument('--state', default='euicc_state')
     ap.add_argument('--lpac', default='lpac')
     ap.add_argument('--http-forward', help='serve lpac HTTP via stdio and forward to this base URL')
-    ap.add_argument('--qemu', metavar='FLASH_IMAGE', help='talk to the ESP32-S3 firmware in QEMU instead')
+    ap.add_argument('--qemu', metavar='FLASH_IMAGE', help='talk to the firmware in QEMU instead (ESP32-S3, or ESP32-C3 for the RISC-V build)')
     ap.add_argument('--ccid', metavar='CCID_TWIN', help='go through the CCID reader engine (host/ccid_twin.py)')
     ap.add_argument('--ccid-apdu-level', action='store_true',
                     help='with --ccid: short APDU exchange level (like the firmware) instead of TPDU')

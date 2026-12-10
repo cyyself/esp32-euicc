@@ -46,7 +46,9 @@ pub(crate) const ARAM_HASHES: &str = kconfig_str(sys::CONFIG_EUICC_ARAM_HASHES);
 
 /// USB CCID reader on the native USB port (never in QEMU builds: no USB OTG there).
 pub(crate) const USB_CCID: bool = cfg!(esp_idf_euicc_usb_ccid) && !cfg!(feature = "qemu");
+#[cfg_attr(not(esp_idf_euicc_usb_ccid), allow(dead_code))]
 pub(crate) const USB_VID: u16 = sys::CONFIG_EUICC_USB_VID as u16;
+#[cfg_attr(not(esp_idf_euicc_usb_ccid), allow(dead_code))]
 pub(crate) const USB_PID: u16 = sys::CONFIG_EUICC_USB_PID as u16;
 
 /// BLE management (never in QEMU builds, `--features qemu`: no Bluetooth there).

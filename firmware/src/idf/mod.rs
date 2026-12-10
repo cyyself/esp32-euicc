@@ -1,5 +1,6 @@
 //! The firmware's only `unsafe` code: safe wrappers over the C APIs the
-//! drivers use (FreeRTOS, ESP-IDF drivers and eFuses, NVS, NimBLE, TinyUSB).
+//! drivers use (FreeRTOS, ESP-IDF drivers and eFuses, NVS, NimBLE, TinyUSB,
+//! the USB Serial/JTAG console).
 //! The rest of the firmware is safe Rust (`#![deny(unsafe_code)]` in
 //! main.rs); where esp-idf-svc / esp-idf-hal have a driver that fits, the
 //! drivers use it directly (the NULL-byte timer, the CLK pulse counter, the
@@ -18,10 +19,14 @@ pub(crate) mod chip;
 pub(crate) mod gpio;
 pub(crate) mod nimble;
 pub(crate) mod nvs;
+#[cfg(esp_idf_soc_pcnt_supported)]
 pub(crate) mod pcnt;
 pub(crate) mod rtos;
+#[cfg(esp_idf_euicc_usb_ccid)]
 pub(crate) mod tinyusb;
 pub(crate) mod uart;
+#[cfg(esp_idf_esp_console_usb_serial_jtag)]
+pub(crate) mod usb_serial_jtag;
 
 /// A set-up call that failed: its name and the error.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

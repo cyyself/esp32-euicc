@@ -614,7 +614,8 @@ impl Linklan {
 
     fn handle_auth(&mut self, link: &mut dyn BleLink, handshake: &[u8]) {
         use field::handshake::*;
-        let parsed = get_bytes(handshake, AUTH).and_then(|auth| Some((get_bytes(auth, CLIENT_RANDOM)?, get_bytes(auth, PROOF)?)));
+        let parsed = get_bytes(handshake, AUTH)
+            .and_then(|auth| Some((get_bytes(auth, CLIENT_RANDOM)?, get_bytes(auth, PROOF)?)));
         let Some((client_random, proof)) = parsed.filter(|(c, p)| c.len() == RANDOM_LEN && p.len() == PROOF_LEN) else {
             self.send_error(link, Error::Format);
             return;
@@ -733,7 +734,8 @@ impl Linklan {
             &[channel, sw1, sw2] if Sw::new(sw1, sw2).is_ok() => channel,
             _ => return Err(CommandError::Failed), // no free channel
         };
-        let select = [&[class_byte(CLA, channel), Ins::SELECT.0, SELECT_BY_NAME, 0x00, aid.len() as u8][..], &aid].concat();
+        let select =
+            [&[class_byte(CLA, channel), Ins::SELECT.0, SELECT_BY_NAME, 0x00, aid.len() as u8][..], &aid].concat();
         let r = Self::apdu(card, &select);
         let selected = match r.len().checked_sub(2) {
             Some(n) => Sw::new(r[n], r[n + 1]).is_ok() || r[n] == SW1_BYTES_AVAILABLE,
@@ -763,7 +765,10 @@ impl Linklan {
         let byte = |f: u32| header_byte(value(f)?).ok_or(CommandError::BadRequest);
         let hex = request_bytes(t, scard::DATA)?;
         let data = unhex(hex, DATA_MAX).ok_or(CommandError::BadRequest)?;
-        let channel = u8::try_from(value(scard::CHANNEL)?).ok().filter(|&ch| ch <= MAX_CHANNEL).ok_or(CommandError::BadRequest)?;
+        let channel = u8::try_from(value(scard::CHANNEL)?)
+            .ok()
+            .filter(|&ch| ch <= MAX_CHANNEL)
+            .ok_or(CommandError::BadRequest)?;
         let cla = class_byte(byte(scard::CLA)?, channel);
         let mut c = Vec::with_capacity(5 + data.len());
         c.extend_from_slice(&[cla, byte(scard::INS)?, byte(scard::P1)?, byte(scard::P2)?]);
@@ -1011,7 +1016,14 @@ mod tests {
             Ok(())
         }
 
-        fn request(&mut self, e: &mut Linklan, l: &mut Rec, c: &mut Card, cmd: u32, payload: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
+        fn request(
+            &mut self,
+            e: &mut Linklan,
+            l: &mut Rec,
+            c: &mut Card,
+            cmd: u32,
+            payload: &[u8],
+        ) -> Result<Vec<u8>, Vec<u8>> {
             self.counter += 1;
             let nonce = nonce_for(&self.nonce, self.counter);
             let ct = crypto::aes_ccm_seal(&self.key, &nonce, &self.aad, &frame(cmd, payload));
@@ -1027,7 +1039,14 @@ mod tests {
             let data = if apdu.len() > 5 { &apdu[5..] } else { &[][..] };
             let hex: String = data.iter().map(|b| std::format!("{b:02X}")).collect();
             let mut t = Vec::new();
-            for (f, v) in [(1, ch), (2, i32::from(apdu[0])), (3, i32::from(apdu[1])), (4, i32::from(apdu[2])), (5, i32::from(apdu[3])), (6, i32::from(apdu[4]))] {
+            for (f, v) in [
+                (1, ch),
+                (2, i32::from(apdu[0])),
+                (3, i32::from(apdu[1])),
+                (4, i32::from(apdu[2])),
+                (5, i32::from(apdu[3])),
+                (6, i32::from(apdu[4])),
+            ] {
                 if v != 0 {
                     t.extend(pbi(f, zigzag(v)));
                 }
@@ -1123,7 +1142,13 @@ mod tests {
             assert_eq!(cl.request(&mut e, &mut l, &mut c, CMD_DEVICE, &pbi(1, 1)).unwrap(), [0x08, 0x00, 0x10, 0x00]);
             // open a channel on the ISD-R
             let r = cl
-                .request(&mut e, &mut l, &mut c, CMD_SCARD, &[pbi(1, 1), pbb(2, &pbb(1, b"A0000005591010FFFFFFFF8900000100"))].concat())
+                .request(
+                    &mut e,
+                    &mut l,
+                    &mut c,
+                    CMD_SCARD,
+                    &[pbi(1, 1), pbb(2, &pbb(1, b"A0000005591010FFFFFFFF8900000100"))].concat(),
+                )
                 .unwrap();
             assert_eq!(r, [0x08, 0x01, 0x10, 0x00, 0x1A, 0x03, 0x0A, 0x01, 0x02]);
             let n = c.apdus.len();
@@ -1151,7 +1176,8 @@ mod tests {
                 assert_eq!(r, [0x08, 0x03, 0x10, 0x02]);
             }
             assert_eq!(
-                cl.request(&mut e, &mut l, &mut c, CMD_SCARD, &[pbi(1, 1), pbb(2, &pbb(1, b"A0000005"))].concat()).unwrap(),
+                cl.request(&mut e, &mut l, &mut c, CMD_SCARD, &[pbi(1, 1), pbb(2, &pbb(1, b"A0000005"))].concat())
+                    .unwrap(),
                 [0x08, 0x01, 0x10, 0x02]
             );
             // an AID that does not select: the channel is closed again
@@ -1199,7 +1225,13 @@ mod tests {
         ct[0] ^= 1;
         let r = cl.send(&mut e, &mut l, &mut c, &frame(CMD_SECURITY, &[pbi(1, cl.counter), pbb(2, &ct)].concat()), 180);
         assert_eq!(r, [0x28, 5]);
-        let r = cl.send(&mut e, &mut l, &mut c, &frame(CMD_SECURITY, &[pbi(1, cl.counter), pbb(2, &[1, 2, 3])].concat()), 180);
+        let r = cl.send(
+            &mut e,
+            &mut l,
+            &mut c,
+            &frame(CMD_SECURITY, &[pbi(1, cl.counter), pbb(2, &[1, 2, 3])].concat()),
+            180,
+        );
         assert_eq!(r, [0x28, 5]);
         assert!(cl.request(&mut e, &mut l, &mut c, CMD_DEVICE, &[]).is_ok());
         // format errors
@@ -1207,7 +1239,13 @@ mod tests {
         assert_eq!(cl.send(&mut e, &mut l, &mut c, &frame(CMD_SECURITY, &pbi(7, 1)), 180), [0x28, 2]);
         assert_eq!(cl.send(&mut e, &mut l, &mut c, &frame(CMD_SECURITY, &pbb(3, &pbi(1, 1))), 180), [0x28, 2]);
         // an auth without a challenge outstanding: a new challenge
-        let r = cl.send(&mut e, &mut l, &mut c, &frame(CMD_SECURITY, &pbb(3, &pbb(2, &[pbb(1, &[0; 16]), pbb(2, &[0; 32])].concat()))), 180);
+        let r = cl.send(
+            &mut e,
+            &mut l,
+            &mut c,
+            &frame(CMD_SECURITY, &pbb(3, &pbb(2, &[pbb(1, &[0; 16]), pbb(2, &[0; 32])].concat()))),
+            180,
+        );
         assert!(get_bytes(&r, 3).is_some());
         assert!(!e.authenticated());
         // an oversized frame is refused and the stream resynchronises

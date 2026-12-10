@@ -87,7 +87,16 @@ pub(super) struct Channel {
 impl Channel {
     /// A closed channel at `df` with nothing else selected.
     pub(super) fn new(df: NodeId) -> Channel {
-        Channel { open: false, app: App::None, df, ef: None, record: None, transfer: None, select_refused: false, aram_rules: None }
+        Channel {
+            open: false,
+            app: App::None,
+            df,
+            ef: None,
+            record: None,
+            transfer: None,
+            select_refused: false,
+            aram_rules: None,
+        }
     }
 
     /// An open channel at `df` with no application.

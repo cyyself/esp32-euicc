@@ -20,6 +20,7 @@ use core::fmt;
 use crate::apdu::Sw;
 use crate::crypto;
 use crate::es10::{build_response, finish_response, Es10Result};
+use crate::layout::{Reader, Writer};
 use crate::platform::{plat, storage_get};
 use crate::rsp::dummy_profile::DUMMY_UPP;
 use crate::rsp::notif::{NotificationEvent, SequenceNumber};
@@ -28,7 +29,6 @@ use crate::tlv::{Tag, Tlv, TlvBuilder};
 use crate::transport::Interface;
 use crate::uicc::fs::{self, FileType};
 use crate::{loge, logi, Euicc};
-use crate::layout::{Reader, Writer};
 
 /// Profile slots of the card
 pub const EUICC_MAX_PROFILES: usize = 8;
@@ -44,8 +44,7 @@ const STATE_SIZE: usize = 268;
 const DEFAULT_DP_SIZE: usize = 256;
 /// A profile record (the C firmware's `profile_t` up to its metadata), see
 /// [`Profile::encode`]: its size before the metadata.
-const RECORD_HEADER_SIZE: usize =
-    3 + (1 + AID_MAX) + ICCID_LEN + (1 + NICKNAME_MAX) + (1 + DP_OID_MAX) + 1 + 1 + 2 + 2;
+const RECORD_HEADER_SIZE: usize = 3 + (1 + AID_MAX) + ICCID_LEN + (1 + NICKNAME_MAX) + (1 + DP_OID_MAX) + 1 + 1 + 2 + 2;
 /// the largest profile record (the C firmware's `sizeof(profile_t)`)
 const PROFILE_SIZE: usize = RECORD_HEADER_SIZE + EUICC_MD_MAX;
 /// the `enabled` byte of the state for no enabled profile (-1)
@@ -1023,7 +1022,9 @@ impl Euicc {
         let (iccid, imsi) = (iccid.as_bytes(), imsi.as_bytes());
         let digit = |c: u8| c - b'0';
         let mf = self.fs.find(|x| x.typ == FileType::Mf);
-        if let Some(f) = mf.and_then(|mf| self.fs.find_child(mf, ICCID)).filter(|&f| self.fs[f].size == ICCID_LEN as u32) {
+        if let Some(f) =
+            mf.and_then(|mf| self.fs.find_child(mf, ICCID)).filter(|&f| self.fs[f].size == ICCID_LEN as u32)
+        {
             let p = self.fs.content_mut(f);
             for (i, c) in p.iter_mut().enumerate().take(ICCID_LEN) {
                 // BCD, swapped nibbles, F padded
@@ -1032,7 +1033,9 @@ impl Euicc {
             }
         }
         let adf = self.fs.find_adf(&USIM_AID);
-        if let Some(f) = adf.and_then(|adf| self.fs.find_child(adf, IMSI)).filter(|&f| self.fs[f].size > u32::from(IMSI_LEN)) {
+        if let Some(f) =
+            adf.and_then(|adf| self.fs.find_child(adf, IMSI)).filter(|&f| self.fs[f].size > u32::from(IMSI_LEN))
+        {
             let p = self.fs.content_mut(f);
             if p.len() > IMSI_LEN as usize {
                 p[0] = IMSI_LEN;
@@ -1126,6 +1129,7 @@ impl Euicc {
     /// Switch the presented file system now, or via REFRESH at the next reset.
     fn apply_profile_change(&mut self, refresh: bool) {
         let _ = self.profiles.save_state(); // (logged)
+
         // a switch requested over USB/BLE while a phone uses the card must not
         // change the files under the phone: ask it to reset via REFRESH
         let mut refresh = refresh;

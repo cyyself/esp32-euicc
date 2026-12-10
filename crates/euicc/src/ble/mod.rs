@@ -93,7 +93,8 @@ impl Proto {
     /// The number of protocols.
     pub const COUNT: usize = 5;
     /// Every protocol, in the stored order.
-    pub(crate) const ALL: [Proto; Proto::COUNT] = [Proto::NineEsim, Proto::Linklan, Proto::Estk, Proto::EstkRed, Proto::BeeSim];
+    pub(crate) const ALL: [Proto; Proto::COUNT] =
+        [Proto::NineEsim, Proto::Linklan, Proto::Estk, Proto::EstkRed, Proto::BeeSim];
 
     /// The protocol's id on the console: "9esim", "linklan", "estk", "estkred",
     /// "beesim" (parsed back by [`Proto::from_str`]).
@@ -163,7 +164,8 @@ impl FromStr for Proto {
     /// A protocol id ([`Proto::id`]) or one of the aliases "ble-esim",
     /// "estk-red" and "bee"; case sensitive.
     fn from_str(s: &str) -> Result<Proto, UnknownProto> {
-        const ALIASES: [(&str, Proto); 3] = [("ble-esim", Proto::Linklan), ("estk-red", Proto::EstkRed), ("bee", Proto::BeeSim)];
+        const ALIASES: [(&str, Proto); 3] =
+            [("ble-esim", Proto::Linklan), ("estk-red", Proto::EstkRed), ("bee", Proto::BeeSim)];
         Proto::ALL
             .iter()
             .copied()
@@ -390,7 +392,9 @@ fn stored_name_in_effect(p: Proto, n: &[u8]) -> Option<Vec<u8>> {
 fn password_ok(p: Proto, s: &[u8]) -> bool {
     match p {
         Proto::NineEsim => is_hex6(s),
-        Proto::Linklan => (PASSWORD_MIN..=PASSWORD_MAX).contains(&s.len()) && s.iter().all(|&c| (b'!'..=b'~').contains(&c)),
+        Proto::Linklan => {
+            (PASSWORD_MIN..=PASSWORD_MAX).contains(&s.len()) && s.iter().all(|&c| (b'!'..=b'~').contains(&c))
+        }
         _ => false,
     }
 }
@@ -492,7 +496,6 @@ impl<'a> Cursor<'a> {
         let v = self.take(len)?;
         Some((len > 0).then(|| until_nul_bytes(v).to_vec()))
     }
-
 }
 
 /// The transmit power of its stored byte.
@@ -522,7 +525,11 @@ impl Stored {
         let mut b = Vec::with_capacity(RECORD_MIN + MAX_ADVERTISED + Proto::COUNT * (2 + NAME_MAX + PASSWORD_MAX));
         b.extend_from_slice(MAGIC);
         let flag = |on: bool, f: u8| if on { f } else { 0 };
-        b.push(flag(self.off, FLAG_OFF) | flag(self.protocols.is_some(), FLAG_PROTOCOLS) | flag(self.tx_power_set, FLAG_TX_POWER));
+        b.push(
+            flag(self.off, FLAG_OFF)
+                | flag(self.protocols.is_some(), FLAG_PROTOCOLS)
+                | flag(self.tx_power_set, FLAG_TX_POWER),
+        );
         b.push((self.tx_power as u8).wrapping_add(TX_BIAS));
         let protocols = self.protocols.as_deref().unwrap_or_default();
         b.push(protocols.len() as u8);
@@ -736,9 +743,7 @@ impl SettingsStore {
                 let digits = last6(name).unwrap_or(self.address_digits.as_slice());
                 (digits.iter().rev().map(|c| char::from(c.to_ascii_uppercase())).collect(), false)
             }
-            Proto::Linklan => {
-                linklan_password(&plat().device_id())
-            }
+            Proto::Linklan => linklan_password(&plat().device_id()),
             _ => (String::new(), false),
         }
     }
@@ -753,7 +758,13 @@ impl SettingsStore {
             Some(pw) => (string(pw), false),
             None => self.default_password(p, &name),
         };
-        ProtoSettings { name: string(&name), password, name_set, password_set: stored_password.is_some(), password_from_uid }
+        ProtoSettings {
+            name: string(&name),
+            password,
+            name_set,
+            password_set: stored_password.is_some(),
+            password_from_uid,
+        }
     }
 
     /// The settings in effect from what is stored and the defaults.
@@ -1071,7 +1082,9 @@ pub(crate) mod tests {
         assert_eq!(s.settings().primary_settings().name(), "9eSIM0A1B2C");
         assert_eq!(s.settings().primary_settings().password(), "C2B1A0");
         // only "9eSIM" + 6 hex digits are taken, the digits in either case
-        for bad in ["ESP32-eUICC-ABCDEF", "abcdef", "9eSIMABCDE", "9eSIMABCDEFA", "9esimABCDEF", "9eSIMABCDEG", "x9eSIMABCDEF"] {
+        for bad in
+            ["ESP32-eUICC-ABCDEF", "abcdef", "9eSIMABCDE", "9eSIMABCDEFA", "9esimABCDEF", "9eSIMABCDEG", "x9eSIMABCDEF"]
+        {
             assert_eq!(s.set_name(Proto::NineEsim, bad), Err(SettingsError::NineEsimName), "{bad}");
         }
         assert!(SettingsError::NineEsimName.to_string().contains("9eSIM and 6 hex digits"));
@@ -1089,7 +1102,8 @@ pub(crate) mod tests {
             (String::from("My card 12ab34"), "9eSIM12ab34"),
             (String::from("abcdef"), "9eSIMabcdef"),
         ] {
-            let image = [&b"BLC2\x00\x80\x00"[..], &[name.len() as u8], name.as_bytes(), &[0; 2 * Proto::COUNT - 1]].concat();
+            let image =
+                [&b"BLC2\x00\x80\x00"[..], &[name.len() as u8], name.as_bytes(), &[0; 2 * Proto::COUNT - 1]].concat();
             let s = fresh(Some(&image), Some("1A2B3C"), Proto::NineEsim);
             let q = s.settings().protocol(Proto::NineEsim);
             assert_eq!((q.name(), q.name_set()), (effective, true), "{name}");
@@ -1099,7 +1113,8 @@ pub(crate) mod tests {
         }
         // not ending in 6 hex digits, or not a valid name of the older form: the default
         for name in ["ESP32-eUICC-ABCDEX", "a|b123456", "12345"] {
-            let image = [&b"BLC2\x00\x80\x00"[..], &[name.len() as u8], name.as_bytes(), &[0; 2 * Proto::COUNT - 1]].concat();
+            let image =
+                [&b"BLC2\x00\x80\x00"[..], &[name.len() as u8], name.as_bytes(), &[0; 2 * Proto::COUNT - 1]].concat();
             let s = fresh(Some(&image), Some("1A2B3C"), Proto::NineEsim);
             let q = s.settings().protocol(Proto::NineEsim);
             assert_eq!((q.name(), q.name_set()), ("9eSIM1A2B3C", false), "{name}");
@@ -1109,7 +1124,11 @@ pub(crate) mod tests {
         assert_eq!(s.settings().primary_settings().name(), "9eSIMFEDCBA");
         assert_eq!(s.settings().primary_settings().password(), "ABCDEF");
         // the rename command: "9eSIM" + the digits, whatever the name was
-        let mut s = fresh(Some(&[&b"BLC2\x00\x80\x00\x12"[..], b"ESP32-eUICC-ABCDEF", &[0; 9]].concat()), None, Proto::NineEsim);
+        let mut s = fresh(
+            Some(&[&b"BLC2\x00\x80\x00\x12"[..], b"ESP32-eUICC-ABCDEF", &[0; 9]].concat()),
+            None,
+            Proto::NineEsim,
+        );
         s.rename_nine_esim("00FF00", "AAAAAA").unwrap();
         assert_eq!(s.settings().primary_settings().name(), "9eSIM00FF00");
         assert_eq!(s.settings().primary_settings().password(), "AAAAAA");
@@ -1151,6 +1170,7 @@ pub(crate) mod tests {
         s.set_enabled(false);
         assert!(!s.settings().enabled());
         assert_eq!(stored().unwrap()[4..6], [0x01, 0x83]); // the TX power stays in the image
+
         // the 9eSIM rename command
         s.rename_nine_esim("ABCDEF", "123456").unwrap();
         let q = s.settings().protocol(Proto::NineEsim);
@@ -1291,7 +1311,8 @@ pub(crate) mod tests {
                     s = SettingsStore::default();
                 }
                 "levels" => {
-                    let lv: Vec<i8> = if f[1].is_empty() { vec![] } else { f[1].split(',').map(|v| v.parse().unwrap()).collect() };
+                    let lv: Vec<i8> =
+                        if f[1].is_empty() { vec![] } else { f[1].split(',').map(|v| v.parse().unwrap()).collect() };
                     s.set_tx_levels(&lv, f[2].parse().unwrap());
                 }
                 "init" => s.init(arg(f[1]), proto_arg(f[2])),
@@ -1300,7 +1321,9 @@ pub(crate) mod tests {
                     let proto = |v: &str| Proto::try_from(v.parse::<u8>().unwrap()).unwrap();
                     let r: Result<(), String> = match f[1] {
                         "proto" if is_reset(a) => s.reset_protocols().map_err(|e| e.to_string()),
-                        "proto" => parse_protocols(a.unwrap()).and_then(|l| s.set_protocols(&l)).map_err(|e| e.to_string()),
+                        "proto" => {
+                            parse_protocols(a.unwrap()).and_then(|l| s.set_protocols(&l)).map_err(|e| e.to_string())
+                        }
                         "name" | "name_for" => {
                             let p = if f[1] == "name" { s.settings().primary() } else { proto(f[2]) };
                             if is_reset(a) {

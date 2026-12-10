@@ -242,7 +242,10 @@ impl PinTable {
         if !key.is_local() {
             return first();
         }
-        contexts.into_iter().find_map(|df| pins.iter().position(|e| e.key == key && e.context_node() == df)).or_else(first)
+        contexts
+            .into_iter()
+            .find_map(|df| pins.iter().position(|e| e.key == key && e.context_node() == df))
+            .or_else(first)
     }
 
     fn find_puk(&self, key: KeyRef) -> Option<usize> {
@@ -544,7 +547,15 @@ impl Euicc {
         result.map(|()| Response::status(Sw::OK))
     }
 
-    fn run_pin_command(&mut self, node: NodeId, table: &mut PinTable, pin: usize, ins: Ins, key: KeyRef, data: &[u8]) -> Result<(), Sw> {
+    fn run_pin_command(
+        &mut self,
+        node: NodeId,
+        table: &mut PinTable,
+        pin: usize,
+        ins: Ins,
+        key: KeyRef,
+        data: &[u8],
+    ) -> Result<(), Sw> {
         let enabled = table.pins[pin].is_enabled();
         match ins {
             Ins::VERIFY_PIN => {
@@ -596,7 +607,11 @@ impl Euicc {
                 if enable == enabled {
                     // 11.1.11 / 11.1.12: not executed when already disabled / enabled;
                     // Table 10.16 lists 6984, not 6985, for these commands
-                    return Err(if crate::c_compat() { Sw::CONDITIONS_NOT_SATISFIED } else { Sw::REF_DATA_INVALIDATED });
+                    return Err(if crate::c_compat() {
+                        Sw::CONDITIONS_NOT_SATISFIED
+                    } else {
+                        Sw::REF_DATA_INVALIDATED
+                    });
                 }
                 self.check_pin(node, table, pin, &data[..PIN_LEN])?;
                 table.pins[pin].attributes.set(PinAttributes::ENABLED, enable);
@@ -668,15 +683,25 @@ mod tests {
             left: 3,
             context: 0,
         };
-        t.pins[15] =
-            PinEntry { key: KeyRef(0x81), value: [0x11; 8], puk: Some(KeyRef(0x81)), attributes: PinAttributes(0x07), max: 3, left: 2, context: 0x0123 };
+        t.pins[15] = PinEntry {
+            key: KeyRef(0x81),
+            value: [0x11; 8],
+            puk: Some(KeyRef(0x81)),
+            attributes: PinAttributes(0x07),
+            max: 3,
+            left: 2,
+            context: 0x0123,
+        };
         t.puks[0] = PinEntry { key: KeyRef(0x01), value: *b"12345678", max: 10, left: 10, ..Default::default() };
         t.puks[15].key = KeyRef(0x99);
         let b = t.to_bytes();
         assert_eq!(b.len(), 484);
         assert_eq!(&b[..4], &[2, 1, 0xAA, 0xBB]);
         assert_eq!(&b[4..19], &[0x01, b'1', b'2', b'3', b'4', 0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0x06, 3, 3, 0, 0]);
-        assert_eq!(&b[4 + 15 * 15..4 + 16 * 15], &[0x81, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x81, 0x07, 3, 2, 0x01, 0x23]);
+        assert_eq!(
+            &b[4 + 15 * 15..4 + 16 * 15],
+            &[0x81, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x81, 0x07, 3, 2, 0x01, 0x23]
+        );
         assert_eq!(&b[244..259], &[0x01, b'1', b'2', b'3', b'4', b'5', b'6', b'7', b'8', 0, 0, 10, 10, 0, 0]);
         assert_eq!(b[244 + 15 * 15], 0x99);
         assert_eq!(PinTable::from_bytes(&b).unwrap(), t);

@@ -14,10 +14,10 @@ extern crate alloc;
 extern crate std;
 
 pub mod apdu;
+pub(crate) mod crypto;
+pub(crate) mod layout;
 pub mod platform;
 pub(crate) mod tlv;
-pub(crate) mod layout;
-pub(crate) mod crypto;
 
 pub mod ble;
 pub mod card;
@@ -32,9 +32,9 @@ pub const HAS_JAVACARD: bool = cfg!(javacard);
 /// the hooks into the Java Card runtime (the `rjcvm` crate) and the card as its host
 pub(crate) mod javacard;
 
-pub use rsp::profiles::EUICC_MAX_PROFILES;
 /// the log macros of the core (`loge!` .. `logd!`)
 pub(crate) use platform::{logd, loge, logi, logw};
+pub use rsp::profiles::EUICC_MAX_PROFILES;
 
 // The C core's test vectors (images, FCPs, sessions, toolkit natives) were recorded
 // with some of its behaviour that this core corrects (review 2026-11-26: GFM EFs
@@ -163,9 +163,9 @@ pub const ESP32S3_TX_DBM: [i8; 16] = [-24, -21, -18, -15, -12, -9, -6, -3, 0, 3,
 impl Default for Config {
     fn default() -> Self {
         Config {
-            ta1: 0x96,             // Fi=512, Di=32
-            class_indicator: 0x02, // class B (3 V) only, clock stop not supported
-            uicc_char: 0x20,       // clock stop not allowed, class B
+            ta1: 0x96,                                 // Fi=512, Di=32
+            class_indicator: 0x02,                     // class B (3 V) only, clock stop not supported
+            uicc_char: 0x20,                           // clock stop not allowed, class B
             root_ds_address: "lpa.ds.gsma.com".into(), // as commercial SGP.26 test eUICCs
             default_dp_address: "".into(),
             aram_hashes: "*,community".into(), // all apps (OMAPI), the open LPA apps' keys

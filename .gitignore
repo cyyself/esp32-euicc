@@ -2,3 +2,4 @@ euicc_state/
 __pycache__/
 /target/
 /firmware/target/
+/firmware/*/target/

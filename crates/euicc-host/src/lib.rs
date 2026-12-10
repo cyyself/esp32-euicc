@@ -214,7 +214,9 @@ impl Platform for HostPlatform {
     }
 
     fn storage_write(&self, key: &str, data: &[u8]) -> Result<(), StorageError> {
-        let (Some(f), Some(k)) = (self.port().and_then(|p| p.storage_write), key_c(key)) else { return Err(StorageError) };
+        let (Some(f), Some(k)) = (self.port().and_then(|p| p.storage_write), key_c(key)) else {
+            return Err(StorageError);
+        };
         // SAFETY: valid key and data.
         match unsafe { f(k.as_ptr(), data.as_ptr(), data.len()) } {
             0 => Ok(()),
@@ -743,7 +745,8 @@ pub extern "C" fn euicc_ble_disconnect() {
 /// `out` has `max` writable bytes.
 #[no_mangle]
 pub unsafe extern "C" fn euicc_ble_protocols(out: *mut u8, max: usize) -> usize {
-    let protocols: Vec<u8> = with_card(Vec::new(), |e| e.blecfg.settings().protocols().iter().map(|&p| p as u8).collect());
+    let protocols: Vec<u8> =
+        with_card(Vec::new(), |e| e.blecfg.settings().protocols().iter().map(|&p| p as u8).collect());
     let n = protocols.len().min(max);
     if n > 0 {
         // SAFETY: n <= max bytes.
@@ -972,7 +975,8 @@ mod tests {
     fn link_events_delivered_in_order() {
         use euicc::ble::BleLink as _;
         let mut frames: Vec<Vec<u8>> = Vec::new();
-        let link = BleLinkC { notify: Some(record_frame), renamed: None, ctx: (&mut frames as *mut Vec<Vec<u8>>).cast() };
+        let link =
+            BleLinkC { notify: Some(record_frame), renamed: None, ctx: (&mut frames as *mut Vec<Vec<u8>>).cast() };
         let mut events = LinkEvents::default();
         events.notify(&[1, 2]);
         events.renamed("9eSIM123456");
@@ -1051,7 +1055,8 @@ mod tests {
     fn ble_protocols_without_a_buffer() {
         let mut buf = [0u8; 8];
         // SAFETY: NULL with 0 bytes; then a buffer of 8.
-        let (n, m) = unsafe { (euicc_ble_protocols(std::ptr::null_mut(), 0), euicc_ble_protocols(buf.as_mut_ptr(), buf.len())) };
+        let (n, m) =
+            unsafe { (euicc_ble_protocols(std::ptr::null_mut(), 0), euicc_ble_protocols(buf.as_mut_ptr(), buf.len())) };
         assert_eq!(n, m);
     }
 

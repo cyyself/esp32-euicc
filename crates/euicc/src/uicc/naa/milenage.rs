@@ -180,7 +180,11 @@ mod tests {
             let (a, s) = f1(&p, &rand, &f[5].clone().try_into().unwrap(), &f[6].clone().try_into().unwrap());
             assert_eq!((&a[..], &s[..]), (&f[7][..], &f[8][..]), "{line}");
             let o = f2345(&p, &rand);
-            assert_eq!((&o.res[..], &o.ck[..], &o.ik[..], &o.ak[..], &o.ak_s[..]), (&f[9][..], &f[10][..], &f[11][..], &f[12][..], &f[13][..]), "{line}");
+            assert_eq!(
+                (&o.res[..], &o.ck[..], &o.ik[..], &o.ak[..], &o.ak_s[..]),
+                (&f[9][..], &f[10][..], &f[11][..], &f[12][..], &f[13][..]),
+                "{line}"
+            );
             n += 1;
         }
         assert!(n >= 50);

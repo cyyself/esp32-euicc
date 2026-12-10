@@ -6,8 +6,10 @@
 use core::ffi::CStr;
 use core::fmt;
 use core::ops::RangeInclusive;
-use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
-use std::sync::OnceLock;
+use core::sync::atomic::{AtomicBool, Ordering};
+use std::collections::VecDeque;
+use std::sync::mpsc::{sync_channel, SyncSender};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use esp_idf_svc::hal::cpu::Core;
 use euicc::apdu::Response;
@@ -18,9 +20,9 @@ use euicc::transport::t0::{self, CommandData, DataFetch, Header, T0Card, T0Error
 use euicc::transport::Interface;
 use euicc::{Config, Euicc};
 
+use crate::idf::rtos::{self, TaskHandle, TaskSpec};
 use crate::iso7816::{self, HostWatch, Sim};
 use crate::platform::EspPlatform;
-use crate::idf::rtos::{self, TaskHandle, TaskSpec};
 use crate::usb_ccid::{self, BusSession};
 use crate::{ble, console};
 
@@ -28,7 +30,8 @@ use crate::{ble, console};
 /// procedure bytes and normal transmissions never interleave.  Its stack use
 /// is measured in docs/development.md, "Firmware stacks".
 const TASK: TaskSpec = TaskSpec { name: c"card", stack: 32 * 1024, priority: Some(10), core: Some(Core::Core0) };
-/// The requests that can wait for the card task.
+/// The jobs that can wait for the card task: a posted job beyond them is dropped.
+/// (A request waits for its answer, so there is at most one per task.)
 const QUEUE_DEPTH: usize = 8;
 /// The room for a response APDU (16 KB of ES10 data + SW, and to spare).
 const RESPONSE_MAX: usize = 20000;
@@ -57,7 +60,8 @@ const OTHER_TASKS: [&CStr; 6] = [
 /// A request with an answer ([`request`]).
 pub(crate) enum Op {
     /// A CCID message of a USB bus session (the host interface, always
-    /// allowed): the CCID answer.
+    /// allowed): the CCID answer.  (Only the USB CCID reader makes it.)
+    #[cfg_attr(not(esp_idf_euicc_usb_ccid), allow(dead_code))]
     Ccid { session: BusSession, message: Vec<u8> },
     /// An APDU on the BLE host interface: the response of at most `max` bytes
     /// (T=0 reader semantics).
@@ -81,6 +85,7 @@ pub(crate) enum Op {
 pub(crate) enum Job {
     /// A USB bus reset: the CCID slot powered off, the interface's channels and
     /// RSP session ended (posted from the TinyUSB callback).
+    #[cfg_attr(not(esp_idf_euicc_usb_ccid), allow(dead_code))]
     UsbReset,
     /// Console maintenance: the status dump ...
     Status,
@@ -127,7 +132,15 @@ impl Request {
     }
 }
 
-static QUEUE: OnceLock<SyncSender<Request>> = OnceLock::new();
+/// The card task's queue.  Not a std channel: its receiver spins, without yielding,
+/// while a sender is between taking a slot and filling it, and on one core the card
+/// task (priority 10) that preempted a lower-priority sender (the console, the BLE
+/// worker) in that window spun forever (ESP32-C6: the task watchdog, the card task in
+/// `try_recv`).  ESP-IDF's std Mutex is a FreeRTOS mutex with priority inheritance: a
+/// sender holding it runs at the card task's priority until it lets go.
+static QUEUE: Mutex<VecDeque<Request>> = Mutex::new(VecDeque::new());
+/// The card task serves [`QUEUE`] (set when it is started).
+static RUNNING: AtomicBool = AtomicBool::new(false);
 /// The card task, woken by a request while it waits for RST.
 static CARD_TASK: OnceLock<TaskHandle> = OnceLock::new();
 
@@ -137,11 +150,24 @@ fn wake() {
     }
 }
 
+fn queue() -> MutexGuard<'static, VecDeque<Request>> {
+    QUEUE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// The next request, if any (the queue is not locked while it is served).
+fn next_request() -> Option<Request> {
+    queue().pop_front()
+}
+
 /// Run `op` in the card task and wait for its answer.
 pub(crate) fn request(op: Op) -> Result<Vec<u8>, Refused> {
-    let queue = QUEUE.get().ok_or(Refused::NotRunning)?;
+    if !RUNNING.load(Ordering::Acquire) {
+        return Err(Refused::NotRunning);
+    }
+    // the answer comes back on a channel the card task only sends on: its sender
+    // never waits for this (lower-priority) task, so nothing spins there
     let (reply, answer) = sync_channel(1);
-    queue.send(Request::Op { op, reply }).map_err(|_| Refused::NotRunning)?;
+    queue().push_back(Request::Op { op, reply });
     wake();
     answer.recv().unwrap_or(Err(Refused::NotRunning))
 }
@@ -156,10 +182,14 @@ pub(crate) fn call<R: Send + 'static>(f: impl FnOnce(&mut Euicc) -> R + Send + '
     result.recv().map_err(|_| Refused::NotRunning)
 }
 
-/// Queue `job` without waiting (dropped if the queue is full).
+/// Queue `job` without waiting (dropped if [`QUEUE_DEPTH`] requests wait already).
 pub(crate) fn post(job: Job) {
-    if let Some(queue) = QUEUE.get() {
-        let _ = queue.try_send(Request::Job(job));
+    if RUNNING.load(Ordering::Acquire) {
+        let mut queue = queue();
+        if queue.len() < QUEUE_DEPTH {
+            queue.push_back(Request::Job(job));
+        }
+        drop(queue);
         wake();
     }
 }
@@ -179,7 +209,6 @@ enum Serving {
 /// The core plus what the card task serves besides the SIM contacts.
 struct CardTask {
     euicc: Euicc,
-    requests: Receiver<Request>,
     ccid: Ccid,
     platform: &'static EspPlatform,
 }
@@ -260,7 +289,7 @@ impl CardTask {
         // request restarted the NULL-byte period each time, so a burst of short
         // requests sent no NULL byte at all)
         let mut watch = None;
-        while let Ok(request) = self.requests.try_recv() {
+        while let Some(request) = next_request() {
             self.usb_reset_if_pending();
             if serving == Serving::BetweenCommands && request.is_host_work() {
                 watch.get_or_insert_with(HostWatch::start);
@@ -400,18 +429,17 @@ impl T0Card for CardTask {
     }
 }
 
-fn card_task(cfg: Config, platform: &'static EspPlatform, requests: Receiver<Request>) -> ! {
+fn card_task(cfg: Config, platform: &'static EspPlatform) -> ! {
     let sim = Sim::new().unwrap_or_else(|e| panic!("iso7816: {e}"));
     let _ = CARD_TASK.set(TaskHandle::current());
     let euicc = Euicc::new(cfg);
     log::info!(target: "main", "ATR {}", Hex(&euicc.atr()));
-    CardTask { euicc, requests, ccid: Ccid::new(ccid::Level::ShortApdu), platform }.serve_contacts(sim)
+    CardTask { euicc, ccid: Ccid::new(ccid::Level::ShortApdu), platform }.serve_contacts(sim)
 }
 
 /// Start the card task, which creates the core from `cfg` and serves the SIM
 /// contacts and the requests.  Call once.
 pub(crate) fn start(cfg: Config, platform: &'static EspPlatform) {
-    let (queue, requests) = sync_channel(QUEUE_DEPTH);
-    assert!(QUEUE.set(queue).is_ok(), "card::start called twice");
-    rtos::spawn_task(&TASK, move || card_task(cfg, platform, requests)).expect("card task");
+    assert!(!RUNNING.swap(true, Ordering::AcqRel), "card::start called twice");
+    rtos::spawn_task(&TASK, move || card_task(cfg, platform)).expect("card task");
 }

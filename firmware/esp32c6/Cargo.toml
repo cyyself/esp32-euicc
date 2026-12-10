@@ -1,0 +1,45 @@
+[package]
+name = "esp32-euicc-fw"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT"
+description = "ESP32-C6 firmware of the eUICC: the euicc core with the ISO 7816 and BLE drivers (no USB OTG: no CCID reader)"
+# the sources are shared by the chip folders (firmware/src, firmware/build.rs)
+build = "../build.rs"
+
+[[bin]]
+name = "esp32-euicc-fw"
+path = "../src/main.rs"
+harness = false
+
+[profile.release]
+opt-level = "s"
+debug = true
+lto = "fat"
+codegen-units = 1
+
+[profile.dev]
+debug = true
+opt-level = "z"
+
+[features]
+# QEMU has no Bluetooth: BLE off (Espressif's QEMU has no ESP32-C6: see ../esp32c3)
+qemu = []
+
+[dependencies]
+log = "0.4"
+esp-idf-svc = { version = "0.54", features = ["std", "binstart"] }
+euicc = { path = "../../crates/euicc" }
+
+[build-dependencies]
+embuild = "0.33"
+
+[package.metadata.esp-idf-sys]
+# the options of every chip, this chip's (later files win), and the partition
+# table (../env.sh writes it: ESP-IDF needs its absolute path); relative to this folder
+esp_idf_sdkconfig_defaults = ["../sdkconfig.defaults", "sdkconfig.defaults", "../target/sdkconfig.partitions"]
+
+# the "ESP32 eUICC" build options (Kconfig only; firmware/src/config.rs reads them)
+[[package.metadata.esp-idf-sys.extra_components]]
+component_dirs = ["../components/euicc_config"]

@@ -97,7 +97,9 @@ impl<'a> Condition<'a> {
         match sc.tag {
             tag::ALWAYS => Condition::Always,
             tag::NEVER => Condition::Never,
-            tag::USER_VERIFICATION => Condition::KeyReference(sc.find(tag::KEY_REFERENCE).filter(|k| k.len() == 1).map(|k| k.val[0])),
+            tag::USER_VERIFICATION => {
+                Condition::KeyReference(sc.find(tag::KEY_REFERENCE).filter(|k| k.len() == 1).map(|k| k.val[0]))
+            }
             tag::ANY_OF => Condition::AnyOf(sc.val),
             tag::ALL_OF => Condition::AllOf(sc.val),
             _ => Condition::Unsupported,

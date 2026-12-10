@@ -92,7 +92,13 @@ impl Image {
     /// (MF), `pin_status` builds the PS_DO of a DF from the key reference
     /// list of a package.  Empty if it exceeds `max` bytes (or `id` names no
     /// node).
-    pub(crate) fn fcp(&self, id: NodeId, uicc_char: u8, pin_status: impl FnOnce(&[u8]) -> Vec<u8>, max: usize) -> Vec<u8> {
+    pub(crate) fn fcp(
+        &self,
+        id: NodeId,
+        uicc_char: u8,
+        pin_status: impl FnOnce(&[u8]) -> Vec<u8>,
+        max: usize,
+    ) -> Vec<u8> {
         use descriptor::*;
         let Some(n) = self.node(id) else { return Vec::new() };
         let mut b = TlvBuilder::new(max);

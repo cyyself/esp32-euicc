@@ -200,6 +200,10 @@ tools/lpac_bridge.py --ccid host/ccid_twin.py --state /tmp/euicc --lpac lpac-bui
 * **QEMU firmware:** the full E2E suite (incl. Device Change, and the Java Card
   tests with the runtime) passes on both curves. The `qemu` cargo feature turns USB and BLE off,
   because QEMU emulates neither.
+* **RISC-V (2026-12-04, ESP-IDF 6.1.1):** the same suite passes on both curves with the
+  ESP32-C3 build (`firmware/esp32c3`, the RISC-V stand-in for the ESP32-C6), and again
+  with the ESP32-S3 build from its own folder. The ESP32-C6 build compiles and links;
+  it has not run on a board yet.
 
 ### On the real board
 
@@ -258,15 +262,24 @@ Two quirks in these tools:
 ## The firmware in QEMU
 
 The firmware image runs in Espressif's QEMU (`python ~/esp-idf-v6.1/tools/idf_tools.py
-install qemu-xtensa`; Debian's qemu-system-xtensa has no esp32s3):
+install qemu-xtensa qemu-riscv32`; Debian's qemu-system-xtensa / -riscv32 have no ESP32
+machines). It emulates the ESP32-S3 and, of the RISC-V chips, only the ESP32-C3:
+there is no ESP32-C6 machine. So the RISC-V firmware runs in QEMU as the ESP32-C3
+build of `firmware/esp32c3` (the same sources as the C6, the ESP32-C3's ESP-IDF;
+QEMU-only: it has no PCNT, and its build uses a fixed CLK frequency):
 
 ```sh
-cd firmware && . ./env.sh
-cargo build --release --features qemu && ./mkimage.sh     # target/.../flash.bin
-cd .. && export QEMU=~/.espressif/tools/qemu-xtensa/<version>/qemu/bin/qemu-system-xtensa
-python3 host/tests/rsp_e2e.py host/euicc_shell.py host/testdata --qemu firmware/target/xtensa-esp32s3-espidf/release/flash.bin
+cd firmware/esp32s3 && . ../env.sh                       # RISC-V: firmware/esp32c3
+cargo build --release --features qemu && ../mkimage.sh   # target/<Rust target>/release/flash.bin
+cd ../..
+python3 host/tests/rsp_e2e.py host/euicc_shell.py host/testdata --qemu firmware/esp32s3/target/xtensa-esp32s3-espidf/release/flash.bin
+python3 host/tests/rsp_e2e.py host/euicc_shell.py host/testdata --qemu firmware/esp32c3/target/riscv32imc-esp-espidf/release/flash.bin
 python3 host/tests/smdpp_interop.py - --url http://127.0.0.1:8000 --qemu <flash.bin>
 ```
+
+The tests read the chip from the image (its bootloader's image header) and run
+the matching QEMU: `$QEMU` (Xtensa) or `$QEMU_RISCV32` if set, else the newest one
+ESP-IDF's tools installed in `~/.espressif/tools`.
 
 (Run the tests outside the env.sh shell: it puts ESP-IDF's Python first.) The
 end-to-end suite talks to the firmware through its console APDU interface
@@ -275,15 +288,38 @@ the same flash image. It passes on both curves. The tests run on a copy of the
 image. To run the firmware by hand, with the console on stdio:
 
 ```sh
-cd firmware/target/xtensa-esp32s3-espidf/release
+cd firmware/esp32s3/target/xtensa-esp32s3-espidf/release
 cp flash.bin run.bin && head -c 1024 /dev/zero > efuse.bin    # flash.bin stays pristine for the tests
+QEMU=$(ls -d ~/.espressif/tools/qemu-xtensa/*/qemu/bin/qemu-system-xtensa | tail -1)
 $QEMU -M esp32s3 -m 32M -drive file=run.bin,if=mtd,format=raw \
     -drive file=efuse.bin,if=none,format=raw,id=efuse -global driver=nvram.esp32s3.efuse,property=drive,value=efuse \
     -global driver=timer.esp32s3.timg,property=wdt_disable,value=true -nographic -serial stdio -monitor none
 ```
 
+(The ESP32-C3 build: `~/.espressif/tools/qemu-riscv32/<version>/qemu/bin/qemu-system-riscv32
+-M esp32c3` without `-m`, and `esp32c3` in the two `-global` options.)
+
 QEMU does not model the LEDC/PCNT/pad level hardware, so the ISO 7816 pin driver
 itself can only be checked on a board.
+
+### The same suite on a board
+
+`--board COMMAND` runs the end-to-end suite against a board instead, through its
+console: COMMAND restarts the board and connects its console to standard input and
+output. `tools/serial_pipe.py` does that with the standard library only, so it also
+runs on the machine the board is plugged into:
+
+```sh
+# flash the pristine image first (the suite expects a blank card): esptool write-flash 0 flash.bin
+python3 host/tests/rsp_e2e.py host/euicc_shell.py host/testdata --board 'tools/serial_pipe.py /dev/ttyACM0 --reset --reset-at-eof'
+python3 host/tests/rsp_e2e.py host/euicc_shell.py host/testdata \
+    --board 'ssh mac python3 serial_pipe.py /dev/cu.usbmodem1101 --reset --reset-at-eof'
+```
+
+A restart in the suite is a reset through RTS (as esptool's), and a power loss
+(`--reset-at-eof`: the end of the pipe's input) resets the board at once. Use the
+console port: the S3's USB-UART port, the C6's own USB port. The console log goes to
+`$EUICC_QEMU_LOG` if set.
 
 ## Regenerating generated sources
 

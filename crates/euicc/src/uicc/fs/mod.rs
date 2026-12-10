@@ -556,7 +556,9 @@ impl Image {
     /// neither an ADF nor internal.
     pub(crate) fn find_child(&self, df: NodeId, fid: u16) -> Option<NodeId> {
         let df = Some(self.df_target(df));
-        self.find(|x| x.parent == df && x.fid == fid && !matches!(x.typ, FileType::Internal | FileType::Adf | FileType::None))
+        self.find(|x| {
+            x.parent == df && x.fid == fid && !matches!(x.typ, FileType::Internal | FileType::Adf | FileType::None)
+        })
     }
 
     /// The EF with short file identifier `sfi` (1 to 30) in DF `df`.
@@ -634,7 +636,6 @@ pub(crate) struct State {
     /// [`crate::rsp::profiles`])
     pub(crate) dummy: bool,
 }
-
 
 impl Deref for State {
     type Target = Image;

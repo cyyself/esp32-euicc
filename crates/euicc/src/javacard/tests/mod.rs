@@ -929,7 +929,12 @@ fn gp_scenario(e: &mut Euicc) {
                 for _ in 0..10 {
                     let page = e.jcs().registry_status(subset, &h(prefix), slot(3), next, omax);
                     next = page.next;
-                    pages.push(alloc::format!("{}/{}/{}", hex::encode(&page.data), page.next.entry, i32::from(page.more)));
+                    pages.push(alloc::format!(
+                        "{}/{}/{}",
+                        hex::encode(&page.data),
+                        page.next.entry,
+                        i32::from(page.more)
+                    ));
                     if !page.more {
                         break;
                     }
@@ -960,7 +965,12 @@ fn gp_scenario(e: &mut Euicc) {
         ("F000000001", false),
     ] {
         let r = delete_code(e.rt(|r| r.delete(&h(aid), rel, slot(3))));
-        check(alloc::format!("delete|{}|{}|{r}|{}", aid.to_lowercase(), i32::from(rel), e.jcs().installed_count(slot(3))));
+        check(alloc::format!(
+            "delete|{}|{}|{r}|{}",
+            aid.to_lowercase(),
+            i32::from(rel),
+            e.jcs().installed_count(slot(3))
+        ));
     }
     e.rt(|r| r.save_state()).unwrap();
     assert!(want.next().is_none());
@@ -1319,7 +1329,10 @@ fn saip_application_skips_per_package() {
     }
     // a mandated instance of a package an optional PE skipped
     let mandated = pe_application(&[0x80, 0x00, 0x81, 0x01, 0x04], None, &[&diff_i[1]]);
-    assert_eq!(e.jc_install_profile_app(&mut st, &Tlv::parse(&mandated).unwrap(), s5), Err(ProfileAppError::UnknownPackage));
+    assert_eq!(
+        e.jc_install_profile_app(&mut st, &Tlv::parse(&mandated).unwrap(), s5),
+        Err(ProfileAppError::UnknownPackage)
+    );
     // lifeCycleState is one byte
     let mut bad = fields.clone();
     bad.extend_from_slice(&[0x83, 0x02, 0x07, 0x07]);
@@ -1328,7 +1341,10 @@ fn saip_application_skips_per_package() {
     assert_eq!(e.jc_install_profile_app(&mut st, &Tlv::parse(&bad_lcs).unwrap(), s5), Err(ProfileAppError::Malformed));
     // the PEHeader is not optional
     let no_header = crate::tlv::tlv(Tag(0xA8), &crate::tlv::tlv(Tag(0xA2), other_i.raw));
-    assert_eq!(e.jc_install_profile_app(&mut st, &Tlv::parse(&no_header).unwrap(), s5), Err(ProfileAppError::Malformed));
+    assert_eq!(
+        e.jc_install_profile_app(&mut st, &Tlv::parse(&no_header).unwrap(), s5),
+        Err(ProfileAppError::Malformed)
+    );
     assert_eq!(e.jcs().applet_count(), 1);
     e.rt(|r| r.delete_slot(slot(5)));
     // a short RAM script header
@@ -1512,7 +1528,10 @@ fn saip_application_skip_and_mandated() {
     mand.extend_from_slice(&body.split_off(hl));
     let pe = crate::tlv::tlv(Tag(0xA8), &mand);
     let mut st = ProfileApps::default();
-    assert_eq!(e.jc_install_profile_app(&mut st, &Tlv::parse(&pe).unwrap(), crate::rsp::profiles::SlotId::new(5).unwrap()), Err(ProfileAppError::LoadRejected));
+    assert_eq!(
+        e.jc_install_profile_app(&mut st, &Tlv::parse(&pe).unwrap(), crate::rsp::profiles::SlotId::new(5).unwrap()),
+        Err(ProfileAppError::LoadRejected)
+    );
     // a whole profile: other elements are ignored, applets installed in order
     let mut upp = crate::tlv::tlv(Tag(0xA0), &[0x80, 0x01, 0x02]);
     upp.extend_from_slice(JCDIFF_APPS);
@@ -1543,7 +1562,15 @@ fn saip_application_skipped_packages() {
         }
         if !instances.is_empty() {
             // package, class, instance, privileges, parameters
-            let instance = |i: &[u8]| [tlv(Tag(0x4F), aid), tlv(Tag(0x4F), i), tlv(Tag(0x4F), i), tlv(Tag(0x82), &[0; 3]), tlv(Tag(0xC9), &[])];
+            let instance = |i: &[u8]| {
+                [
+                    tlv(Tag(0x4F), aid),
+                    tlv(Tag(0x4F), i),
+                    tlv(Tag(0x4F), i),
+                    tlv(Tag(0x82), &[0; 3]),
+                    tlv(Tag(0xC9), &[]),
+                ]
+            };
             let list: Vec<u8> = instances.iter().flat_map(|i| tlv(Tag(0x30), &instance(i).concat())).collect();
             body.extend(tlv(Tag(0xA2), &list));
         }
@@ -2328,7 +2355,10 @@ fn crypto_key_pairs_and_checks() {
         api(e, "javacard/security/MessageDigest", "getInstance(BZ)Ljavacard/security/MessageDigest;", &[3, 0]),
         Err((crypto_exception, 3))
     );
-    assert_eq!(api(e, "javacardx/crypto/Cipher", "getInstance(BZ)Ljavacardx/crypto/Cipher;", &[18, 0]), Err((crypto_exception, 3)));
+    assert_eq!(
+        api(e, "javacardx/crypto/Cipher", "getInstance(BZ)Ljavacardx/crypto/Cipher;", &[18, 0]),
+        Err((crypto_exception, 3))
+    );
     assert_eq!(
         api(e, "javacard/security/Signature", "getInstance(BZ)Ljavacard/security/Signature;", &[14, 0]),
         Err((crypto_exception, 3))
@@ -2365,27 +2395,39 @@ fn crypto_parameter_checks() {
     let kp = e.rt(|r| r.testing().new_instance("javacard/security/KeyPair"));
     let (rsa_pub, rsa_priv) = (key(e, 4, 2048), key(e, 5, 1024));
     let ctor = "<init>(Ljavacard/security/PublicKey;Ljavacard/security/PrivateKey;)V";
-    assert_eq!(api(e, "javacard/security/KeyPair", ctor, &[kp as i16, rsa_pub as i16, rsa_priv as i16]), Err((crypto_exception, 1)));
+    assert_eq!(
+        api(e, "javacard/security/KeyPair", ctor, &[kp as i16, rsa_pub as i16, rsa_priv as i16]),
+        Err((crypto_exception, 1))
+    );
     let rsa_priv2 = key(e, 5, 2048);
     assert!(api(e, "javacard/security/KeyPair", ctor, &[kp as i16, rsa_pub as i16, rsa_priv2 as i16]).is_ok());
     // RSA CRT components are half the modulus
     let crt = key(e, 6, 1024);
     let p = barr(e, &[0xC3; 128]);
-    assert_eq!(api(e, "javacard/security/RSAPrivateCrtKey", "setP([BSS)V", &[crt as i16, p as i16, 0, 128]), Err((crypto_exception, 1)));
+    assert_eq!(
+        api(e, "javacard/security/RSAPrivateCrtKey", "setP([BSS)V", &[crt as i16, p as i16, 0, 128]),
+        Err((crypto_exception, 1))
+    );
     assert!(api(e, "javacard/security/RSAPrivateCrtKey", "setP([BSS)V", &[crt as i16, p as i16, 0, 64]).is_ok());
     // AES-CMAC takes no initial chaining value
     let k = secret_key(e, 15, &[7u8; 16]);
     let cmac = api(e, "javacard/security/Signature", "getInstance(BZ)Ljavacard/security/Signature;", &[49, 0]).unwrap();
     let iv = barr(e, &[1u8; 16]);
     let init_iv = "init(Ljavacard/security/Key;B[BSS)V";
-    assert_eq!(api(e, "javacard/security/Signature", init_iv, &[cmac as i16, k as i16, 1, iv as i16, 0, 16]), Err((crypto_exception, 1)));
-    assert!(api(e, "javacard/security/Signature", "init(Ljavacard/security/Key;B)V", &[cmac as i16, k as i16, 1]).is_ok());
+    assert_eq!(
+        api(e, "javacard/security/Signature", init_iv, &[cmac as i16, k as i16, 1, iv as i16, 0, 16]),
+        Err((crypto_exception, 1))
+    );
+    assert!(
+        api(e, "javacard/security/Signature", "init(Ljavacard/security/Key;B)V", &[cmac as i16, k as i16, 1]).is_ok()
+    );
     // ECDSA: the INTEGERs of the signature are positive and minimally encoded
     let kp = e.rt(|r| r.testing().new_instance("javacard/security/KeyPair"));
     api(e, "javacard/security/KeyPair", "<init>(BS)V", &[kp as i16, 5, 256]).unwrap();
     api(e, "javacard/security/KeyPair", "genKeyPair()V", &[kp as i16]).unwrap();
     let pubk = api(e, "javacard/security/KeyPair", "getPublic()Ljavacard/security/PublicKey;", &[kp as i16]).unwrap();
-    let privk = api(e, "javacard/security/KeyPair", "getPrivate()Ljavacard/security/PrivateKey;", &[kp as i16]).unwrap();
+    let privk =
+        api(e, "javacard/security/KeyPair", "getPrivate()Ljavacard/security/PrivateKey;", &[kp as i16]).unwrap();
     let s = api(e, "javacard/security/Signature", "getInstance(BZ)Ljavacard/security/Signature;", &[33, 0]).unwrap();
     let m = barr(e, b"message");
     let verify = |e: &mut Euicc, sig: &[u8]| {
@@ -2395,7 +2437,8 @@ fn crypto_parameter_checks() {
         api(e, "javacard/security/Signature", "verify([BSS[BSS)Z", &args).unwrap()
     };
     api(e, "javacard/security/Signature", "init(Ljavacard/security/Key;B)V", &[s as i16, privk as i16, 1]).unwrap();
-    let n = api(e, "javacard/security/Signature", "sign([BSS[BS)S", &[s as i16, m as i16, 0, 7, out as i16, 0]).unwrap();
+    let n =
+        api(e, "javacard/security/Signature", "sign([BSS[BS)S", &[s as i16, m as i16, 0, 7, out as i16, 0]).unwrap();
     let sig = bread(e, out, n as usize);
     assert_eq!(verify(e, &sig), 1);
     // the INTEGERs r and s re-encoded: the same values, verified before

@@ -1131,8 +1131,8 @@ impl Euicc {
 
 #[cfg(test)]
 mod tests {
-    use crate::tlv::Tag;
     use super::*;
+    use crate::tlv::Tag;
 
     /// the SM-DP+ side of one 86 segment (MAC over mcv || tag || len || ct)
     fn seg(k: &SessionKeys, block: u32, pt: &[u8]) -> Vec<u8> {
@@ -1159,7 +1159,9 @@ mod tests {
         let _g = crate::es10::tests::RSP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut e = fresh();
         // the last segment of the first package that installs (its result names the ISD-P)
-        let last = |r: &Recorded| r.request.first() == Some(&0x86) && r.want.starts_with("bf37") && r.want.contains("a01d4f10");
+        let last = |r: &Recorded| {
+            r.request.first() == Some(&0x86) && r.want.starts_with("bf37") && r.want.contains("a01d4f10")
+        };
         let segment = replay(&mut e, "rsp_NIST.txt", last).0.unwrap();
         let iccid = e.download.iccid.unwrap();
         let installed = e.profiles.installed().count();
@@ -1303,7 +1305,8 @@ mod tests {
         let metadata =
             |extra: &[u8]| tlv::tlv(STORE_METADATA_REQUEST, &[&tlv::tlv(tag::ICCID, &iccid)[..], extra].concat());
         let notification = |events: &[u8]| {
-            let entry = tlv::tlv(der::SEQUENCE, &[tlv::tlv(Tag(0x80), events), tlv::tlv(Tag(0x81), b"smdp.example")].concat());
+            let entry =
+                tlv::tlv(der::SEQUENCE, &[tlv::tlv(Tag(0x80), events), tlv::tlv(Tag(0x81), b"smdp.example")].concat());
             tlv::tlv(tag::NOTIFICATION_CONFIGURATION_INFO, &entry)
         };
         for good in [tlv::tlv(tag::PROFILE_POLICY_RULES, &[0x00]), notification(&[0x06, 0x40])] {

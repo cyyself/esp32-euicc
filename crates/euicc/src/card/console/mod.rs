@@ -337,11 +337,17 @@ fn provision(card: &mut Euicc, out: &mut Reply, a: &str) -> Result<(), String> {
             card.identity.abort_provisioning();
             Ok(())
         }
-        Ok(Provisioning::Commit) => card.commit_identity().map_err(|e| alloc::format!("{e}")).map(|()| write_identity(card, out)),
-        Ok(Provisioning::Default) => card.use_builtin_identity().map_err(|e| alloc::format!("{e}")).map(|()| write_identity(card, out)),
-        Ok(Provisioning::Keygen { set, curve }) => {
-            card.identity.generate_key(set, curve).map_err(|e| alloc::format!("{e}")).map(|public| writeln!(out, "PUB {}", Hex(&public[..])))
+        Ok(Provisioning::Commit) => {
+            card.commit_identity().map_err(|e| alloc::format!("{e}")).map(|()| write_identity(card, out))
         }
+        Ok(Provisioning::Default) => {
+            card.use_builtin_identity().map_err(|e| alloc::format!("{e}")).map(|()| write_identity(card, out))
+        }
+        Ok(Provisioning::Keygen { set, curve }) => card
+            .identity
+            .generate_key(set, curve)
+            .map_err(|e| alloc::format!("{e}"))
+            .map(|public| writeln!(out, "PUB {}", Hex(&public[..]))),
         Ok(Provisioning::Put { set, field, mut data }) => {
             let field = crate::rsp::identity::ProvisioningField::ALL[field as usize];
             let r = card.identity.stage(set, field, &data).map_err(|e| alloc::format!("{e}"));
@@ -480,7 +486,9 @@ fn ble_settings(card: &mut Euicc, out: &mut Reply, a: &str) -> Result<(), String
         }
         Ok(BleCommand::TxPower(setting)) => set_tx_power(card, setting),
         Ok(BleCommand::Protocol("-")) => card.blecfg.reset_protocols().map_err(text),
-        Ok(BleCommand::Protocol(v)) => ble::parse_protocols(v).and_then(|l| card.blecfg.set_protocols(&l)).map_err(text),
+        Ok(BleCommand::Protocol(v)) => {
+            ble::parse_protocols(v).and_then(|l| card.blecfg.set_protocols(&l)).map_err(text)
+        }
         Ok(BleCommand::Name(v)) => match protocol_and_value(card, v) {
             (p, "-") => card.blecfg.reset_name(p).map_err(text),
             (p, v) => card.blecfg.set_name(p, v).map_err(text),
@@ -511,15 +519,13 @@ fn ble_settings(card: &mut Euicc, out: &mut Reply, a: &str) -> Result<(), String
 
 fn stk_settings(card: &mut Euicc, out: &mut Reply, a: &str) -> Result<(), String> {
     match a {
-        "on" | "off" => {
-            match card.stk_set_enabled(a == "on") {
-                Ok(()) => {}
-                Err(MenuSettingError::NoMenuInBuild) => {
-                    return Err("this build has no SIM Toolkit menu (EUICC_STK_MENU)".into())
-                }
-                Err(e @ MenuSettingError::NotStored) => return Err(alloc::format!("stk: {e}")),
+        "on" | "off" => match card.stk_set_enabled(a == "on") {
+            Ok(()) => {}
+            Err(MenuSettingError::NoMenuInBuild) => {
+                return Err("this build has no SIM Toolkit menu (EUICC_STK_MENU)".into())
             }
-        }
+            Err(e @ MenuSettingError::NotStored) => return Err(alloc::format!("stk: {e}")),
+        },
         "" => {}
         _ => return Err("usage: stk [on|off]".into()),
     }

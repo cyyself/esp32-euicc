@@ -4,10 +4,12 @@
 
 pub(crate) mod cert;
 pub(crate) mod crl;
+#[rustfmt::skip] // generated: tools/gen_dummy_profile.py
 pub(crate) mod dummy_profile;
 pub(crate) mod identity;
 pub(crate) mod notif;
 pub(crate) mod profiles;
+#[rustfmt::skip] // generated: tools/gen_certs.py
 pub(crate) mod sgp26_certs;
 
 /// DER universal tags (ITU-T X.680 8.4) of the certificates and CRLs.

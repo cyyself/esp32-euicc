@@ -897,7 +897,8 @@ pub(crate) mod tests {
         let mut e = fresh();
         let r = e.es10_dispatch(&req, EUICC_RSP_BUF_SIZE).unwrap();
         let err = Tlv::parse(&r).and_then(|t| {
-            t.find(Tag(0xA1)).map(|a| (a.find(Tag(0x80)).map(|x| x.val.to_vec()), a.find(Tag(0x02)).map(|x| x.val.to_vec())))
+            t.find(Tag(0xA1))
+                .map(|a| (a.find(Tag(0x80)).map(|x| x.val.to_vec()), a.find(Tag(0x02)).map(|x| x.val.to_vec())))
         });
         let tid = Tlv::parse(&req).unwrap().children().next().unwrap().find(Tag(0x80)).unwrap().val.to_vec();
         assert_eq!(err, Some((Some(tid), Some(std::vec![4]))), "{}", hex::encode(&r));

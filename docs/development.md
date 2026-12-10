@@ -34,19 +34,28 @@ crates/euicc/          the eUICC core (Rust, no_std + alloc)
   testdata/            vectors recorded from the C implementation (README.md there)
 crates/euicc-host/     the core as libeuicc_host.so (C ABI) for the Python tests
 crates/rjcvm/          the Java Card runtime of the rjcvm/ submodule as a crate (empty without it)
-firmware/              ESP32-S3 firmware (esp-idf-svc): ISO 7816 driver (iso7816.rs), the card
-                       task (card.rs), NVS platform, console, TinyUSB CCID (usb_ccid.rs),
+firmware/              the firmware (esp-idf-svc), sources shared by the chips (src/, build.rs):
+                       ISO 7816 driver (iso7816.rs), the card task (card.rs), NVS platform,
+                       console, TinyUSB CCID (usb_ccid.rs; usb_ccid_none.rs without USB OTG),
                        NimBLE GATT server (ble.rs); src/idf/: the safe wrappers over the C
-                       APIs (FreeRTOS, GPIO, UART, NVS, eFuses, NimBLE, TinyUSB), the only
+                       APIs (FreeRTOS, GPIO, UART, USB Serial/JTAG, NVS, eFuses, NimBLE,
+                       TinyUSB), the only
                        `unsafe` code of the firmware (`#![deny(unsafe_code)]` elsewhere); the build options
                        (pins, ATR, USB IDs, BLE protocol, menu ...) are the Kconfig menu
                        "ESP32 eUICC" (components/euicc_config), set in sdkconfig.defaults
+                       (every chip) and <chip>/sdkconfig.defaults
+  esp32s3/ esp32c6/    a folder per chip: Cargo.toml (its ESP-IDF components), .cargo/config.toml
+                       (Rust target, MCU), sdkconfig.defaults, Cargo.lock, target/
+  esp32c3/             the RISC-V build for QEMU (Espressif's QEMU has no ESP32-C6)
+  env.sh mkimage.sh    the build environment; the flash images of a chip folder
 partitions.csv         the board's partition table (firmware/env.sh hands it to ESP-IDF)
 host/                  Python around the core: pyeuicc.py (ctypes binding, port layer),
                        euicc_shell.py, ccid_twin.py, nble_shell.py, tests/
 certs/sgp26-v1.5/      GSMA SGP.26 v1.5 (2024 package) eUICC/EUM/CI test files
 tools/                 generators, lpac bridge, provisioning (euicc_prov.py, flash_euicc.py),
-                       BLE clients (linklan_client.py, nble_client.py, bleapdu_client.py)
+                       BLE clients (linklan_client.py, nble_client.py, bleapdu_client.py),
+                       serial_pipe.py (a board's console on stdin/stdout, standard library
+                       only)
 docs/                  features, hardware (wiring, voltage levels), building, provisioning, usage,
                        testing, javacard, javacard-diff, development (this file)
 rjcvm/                 git submodule (optional, not public yet): rjcvm, the Java Card
@@ -113,6 +122,12 @@ third_party/           the license of the code ported from NekokoLPA2 (THIRD_PAR
 * **Generated tables** (`saip/templates.rs`, `rsp/dummy_profile.rs`,
   `rsp/sgp26_certs.rs`, rjcvm's `api_tables.rs`) are not edited by hand: their
   generators are in `tools/` ([testing.md](testing.md#regenerating-generated-sources)).
+* **Formatting**: rustfmt with the repository's `rustfmt.toml` (120 columns,
+  `use_small_heuristics = "Max"`, stable options only). `cargo +stable fmt` at the
+  root formats the crates, `cargo fmt` in a chip folder (`firmware/esp32s3`) the
+  shared firmware sources; `--check` before a commit. The generated tables and the
+  rjcvm submodule's sources (included by `crates/rjcvm`) carry `#[rustfmt::skip]`
+  on their `mod` and stay as their generator or repository writes them.
 
 ## Firmware stacks
 

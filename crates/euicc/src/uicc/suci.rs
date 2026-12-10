@@ -309,14 +309,18 @@ impl Euicc {
         // the protection scheme: the first one of the list this USIM supports
         let info = CalcInfo::parse(calc)?;
         let schemes = info.schemes.filter(|s| s.len() % 2 == 0).ok_or(NO_SUCI)?;
-        let (mut scheme, index) = schemes.chunks(2).find_map(|s| Scheme::from_u8(s[0]).map(|scheme| (scheme, s[1] as usize))).ok_or(NO_SUCI)?; // no supported scheme
-                                                                                                                                               // its home network public key: entry `index` of the key list
+        let (mut scheme, index) = schemes
+            .chunks(2)
+            .find_map(|s| Scheme::from_u8(s[0]).map(|scheme| (scheme, s[1] as usize)))
+            .ok_or(NO_SUCI)?; // no supported scheme
+
+        // its home network public key: entry `index` of the key list
         let key = match info.keys {
             Some(keys) if scheme != Scheme::Null && index > 0 => home_network_key(keys, index)?,
             _ => None,
         };
         match key {
-            None => scheme = Scheme::Null,                                      // no key entry for the scheme: null scheme (SAIP 12.2)
+            None => scheme = Scheme::Null, // no key entry for the scheme: null scheme (SAIP 12.2)
             Some((_, k)) if k.len() != scheme.key_len() => return Err(NO_SUCI), // B: uncompressed (SAIP 12.2)
             Some(_) => {}
         }
@@ -374,13 +378,19 @@ mod tests {
         assert!(!is_routing_indicator(&[0xFF, 0xFF]));
         assert!(!is_routing_indicator(&[0xF0, 0xF1]));
         assert!(!is_routing_indicator(&[0x1A, 0xFF]));
-        assert_eq!(CalcInfo::parse(&[0xA0, 0x02, 0x01, 0x01, 0xA1, 0x00, 0xFF]), Ok(CalcInfo { schemes: Some(&[1u8, 1][..]), keys: Some(&[][..]) }));
+        assert_eq!(
+            CalcInfo::parse(&[0xA0, 0x02, 0x01, 0x01, 0xA1, 0x00, 0xFF]),
+            Ok(CalcInfo { schemes: Some(&[1u8, 1][..]), keys: Some(&[][..]) })
+        );
         assert_eq!(CalcInfo::parse(&[0xA0, 0x82, 0x01, 0x01]), Err(NO_SUCI));
         // a two-byte length (a key list over 255 bytes)
         let mut big = std::vec![0xA1, 0x82, 0x01, 0x18];
         big.extend(core::iter::repeat_n(0x5A, 0x118));
         big.push(0xFF);
-        assert_eq!(CalcInfo::parse(&big).map(|c| (c.schemes.is_none(), c.keys.map(|v| v.len()))), Ok((true, Some(0x118))));
+        assert_eq!(
+            CalcInfo::parse(&big).map(|c| (c.schemes.is_none(), c.keys.map(|v| v.len()))),
+            Ok((true, Some(0x118)))
+        );
         assert_eq!(CalcInfo::parse(&[0xA0, 0x05, 0x01]), Err(NO_SUCI));
         assert_eq!(CalcInfo::parse(&[0xFF, 0xA0]), Ok(CalcInfo::default()));
         assert!(ServiceTable(&[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x18]).has(service::SUBSCRIPTION_PRIVACY));

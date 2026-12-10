@@ -55,7 +55,11 @@ pub(crate) fn configure(pin: Pin, mode: Mode, pull: Pull, any_edge: bool) -> Res
         } else {
             sys::gpio_pulldown_t_GPIO_PULLDOWN_DISABLE
         },
-        intr_type: if any_edge { sys::gpio_int_type_t_GPIO_INTR_ANYEDGE } else { sys::gpio_int_type_t_GPIO_INTR_DISABLE },
+        intr_type: if any_edge {
+            sys::gpio_int_type_t_GPIO_INTR_ANYEDGE
+        } else {
+            sys::gpio_int_type_t_GPIO_INTR_DISABLE
+        },
     };
     // SAFETY: a valid, fully initialised configuration.
     step("gpio_config", unsafe { sys::gpio_config(&config) })
@@ -103,7 +107,10 @@ impl EdgeLatch {
         // is this latch, which does too.
         unsafe {
             sys::gpio_install_isr_service(ISR_FLAGS_DEFAULT); // ESP_ERR_INVALID_STATE if installed already
-            step("gpio_isr_handler_add", sys::gpio_isr_handler_add(pin, Some(edge_isr), ptr::from_ref(self).cast_mut().cast()))
+            step(
+                "gpio_isr_handler_add",
+                sys::gpio_isr_handler_add(pin, Some(edge_isr), ptr::from_ref(self).cast_mut().cast()),
+            )
         }
     }
 

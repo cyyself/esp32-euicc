@@ -100,7 +100,6 @@ impl Sw {
     pub(crate) const fn proactive_pending(n: u8) -> Sw {
         Sw::new(0x91, n)
     }
-
 }
 
 impl fmt::Debug for Sw {
@@ -213,7 +212,6 @@ impl From<Sw> for Response {
 /// The result of a command handler: the response, or the error status word.
 pub(crate) type CmdResult = Result<Response, Sw>;
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -227,6 +225,5 @@ mod tests {
         assert!(Sw::OK.is_ok() && !Sw::WARNING.is_ok());
         let r: CmdResult = Ok(Response { data: alloc::vec![1, 2], sw: Sw::EOF_REACHED });
         assert_eq!(r.as_ref().unwrap().to_bytes(), [1, 2, 0x62, 0x82]);
-
     }
 }

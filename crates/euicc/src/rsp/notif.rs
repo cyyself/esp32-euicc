@@ -473,9 +473,13 @@ mod tests {
         assert!(e.notif.is_empty());
         // metadata: enable notifications to two addresses
         let nci = |a: &[u8]| {
-            crate::tlv::tlv(Tag(0x30), &[crate::tlv::tlv(Tag(0x80), &[0x06, 0x40]), crate::tlv::tlv(Tag(0x81), a)].concat())
+            crate::tlv::tlv(
+                Tag(0x30),
+                &[crate::tlv::tlv(Tag(0x80), &[0x06, 0x40]), crate::tlv::tlv(Tag(0x81), a)].concat(),
+            )
         };
-        let md = crate::tlv::tlv(Tag(0xBF25), &crate::tlv::tlv(Tag(0xB6), &[nci(b"a.example"), nci(b"b.example")].concat()));
+        let md =
+            crate::tlv::tlv(Tag(0xBF25), &crate::tlv::tlv(Tag(0xB6), &[nci(b"a.example"), nci(b"b.example")].concat()));
         let slot = SlotId::new(2).unwrap();
         e.profiles.insert_for_test(slot, [0x98; 10], md, Some(1));
         assert!(e.notify_profile_event(slot, NotificationEvent::Enable, Some(b"b.example")).is_ok());

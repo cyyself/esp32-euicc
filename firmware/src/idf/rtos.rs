@@ -16,6 +16,14 @@ use esp_idf_svc::sys::{self, EspError};
 const QUEUE_SEND_TO_BACK: sys::BaseType_t = 0;
 const PD_TRUE: sys::BaseType_t = 1;
 
+/// The second core of a dual-core chip (ESP32-S3), for work kept off the core
+/// of the radio and the NimBLE host; None on a single-core chip (ESP32-C6, C3).
+/// (The chips where esp-idf-hal has `Core::Core1`.)
+#[cfg(any(esp32, esp32s3, esp32p4, esp32s31, esp32h4))]
+pub(crate) const SECOND_CORE: Option<Core> = Some(Core::Core1);
+#[cfg(not(any(esp32, esp32s3, esp32p4, esp32s31, esp32h4)))]
+pub(crate) const SECOND_CORE: Option<Core> = None;
+
 /// A task of the firmware: a std thread with a FreeRTOS task name (std threads
 /// are all "pthread" in FreeRTOS otherwise), so `status` can report its stack
 /// use.
@@ -96,8 +104,16 @@ impl TaskHandle {
         // SAFETY: a handle of a task that never ends; a valid out pointer.
         unsafe { sys::vTaskGenericNotifyGiveFromISR(self.0, 0, &mut higher_priority_woken) };
         if higher_priority_woken != 0 {
-            // SAFETY: portYIELD_FROM_ISR on Xtensa, called from the interrupt handler.
-            unsafe { sys::_frxt_setup_switch() };
+            // SAFETY: portYIELD_FROM_ISR (Xtensa: _frxt_setup_switch, RISC-V:
+            // vPortYieldFromISR), called from the interrupt handler.
+            #[cfg(esp_idf_idf_target_arch_xtensa)]
+            unsafe {
+                sys::_frxt_setup_switch()
+            };
+            #[cfg(esp_idf_idf_target_arch_riscv)]
+            unsafe {
+                sys::vPortYieldFromISR()
+            };
         }
     }
 

@@ -22,7 +22,8 @@ lpac profile delete  <ICCID>
 
 ## Over USB: built-in CCID reader
 
-Connect the ESP32-S3's native USB port to a PC. It shows up as a smart-card
+ESP32-S3 only: the ESP32-C6 has no USB OTG (manage it over Bluetooth, a reader
+on its SIM contacts, or the console). Connect the ESP32-S3's native USB port to a PC. It shows up as a smart-card
 reader with the eUICC inserted (`pcsc_scan`: "esp32-euicc ESP32 eUICC (SGP.26
 test)" while it has the built-in SGP.26 identity, "ESP32 eUICC" once
 provisioned; the USB serial number is the board's MAC address). lpac and every PC/SC tool work as with a
@@ -238,7 +239,7 @@ ESP32 eUICC
     Set password       GET INPUT: 4-32 characters (9eSIM: 6 hex digits), for the
                        first advertised protocol with a password
     New random password  8 digits (9eSIM: 6 hex digits), then shown
-    Transmit power: -24 dBm   Default, or one of the radio's 16 levels
+    Transmit power: -24 dBm   Default, or one of the radio's levels (S3: 16, C6: 13)
     Protocols: BLE-eSIM  the five protocols, "* " marks the advertised ones;
                        choosing one turns it on (at the end of the list, at
                        most 4) or off (at least one stays); a protocol without
@@ -250,7 +251,8 @@ ESP32 eUICC
   forbids disabling it (PPR1) stays enabled. "No profile" is offered when the
   dummy profile is built in, because the dummy keeps the menu reachable. The labels are the nickname, else the
   profile name, else the ICCID.
-* **Transmit power** defaults to the lowest level, −24 dBm. A phone next to the
+* **Transmit power** defaults to the lowest level, −24 dBm (ESP32-C6: −15 dBm, its
+  lowest; its levels are −15 to +20 dBm). A phone next to the
   card connects fine at that level, and the card is not seen far away. Choose a
   higher level if the phone or computer is further off. The build default is
   `CONFIG_EUICC_BLE_TX_POWER`. A change applies to advertising and to an

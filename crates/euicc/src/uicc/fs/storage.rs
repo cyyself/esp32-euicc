@@ -49,12 +49,22 @@ impl Manifest {
     }
 
     fn read(r: &mut layout::Reader<'_>) -> Option<Manifest> {
-        Some(Manifest { magic: r.u32()?, generation: r.u8()?, rfu: r.u8()?, chunks: r.u16()?, total: r.u32()?, crc: r.u32()? })
+        Some(Manifest {
+            magic: r.u32()?,
+            generation: r.u8()?,
+            rfu: r.u8()?,
+            chunks: r.u16()?,
+            total: r.u32()?,
+            crc: r.u32()?,
+        })
     }
 
     /// One that names a stored image.
     fn is_valid(&self) -> bool {
-        self.magic == MANIFEST_MAGIC && self.generation < 2 && self.chunks as usize <= MAX_CHUNKS && self.total as usize >= HEADER_SIZE
+        self.magic == MANIFEST_MAGIC
+            && self.generation < 2
+            && self.chunks as usize <= MAX_CHUNKS
+            && self.total as usize >= HEADER_SIZE
     }
 }
 
@@ -184,7 +194,14 @@ impl Writer<'_> {
         r?;
         self.flush()?;
         let generation = self.generation;
-        Ok(Manifest { magic: MANIFEST_MAGIC, generation, rfu: 0, chunks: self.chunks as u16, total: self.total, crc: self.crc })
+        Ok(Manifest {
+            magic: MANIFEST_MAGIC,
+            generation,
+            rfu: 0,
+            chunks: self.chunks as u16,
+            total: self.total,
+            crc: self.crc,
+        })
     }
 }
 
@@ -204,7 +221,9 @@ pub(super) fn store(p: &dyn Platform, im: &Image, slot: SlotId) -> Result<(), Fs
     let mut w = Writer { p, slot, generation, chunks: 0, buf, crc: 0, total: 0 };
     let written = w.write(im);
     drop(w);
-    let m = written.and_then(|m| p.storage_write(Key::manifest(slot).as_str(), &m.encode()).map(|()| m).map_err(|_| FsError::Storage));
+    let m = written.and_then(|m| {
+        p.storage_write(Key::manifest(slot).as_str(), &m.encode()).map(|()| m).map_err(|_| FsError::Storage)
+    });
     let m = match m {
         Ok(m) => m,
         Err(e) => {
@@ -303,7 +322,9 @@ impl Reader<'_> {
 pub(super) fn nodes_valid(nodes: &[Node], data_len: u32, undecodable: Option<usize>) -> bool {
     let n = nodes.len();
     for (i, x) in nodes.iter().enumerate() {
-        let mut bad = undecodable == Some(i) || u64::from(x.offset) + u64::from(x.size) > u64::from(data_len) || x.parent.is_some_and(|p| p.index() >= n);
+        let mut bad = undecodable == Some(i)
+            || u64::from(x.offset) + u64::from(x.size) > u64::from(data_len)
+            || x.parent.is_some_and(|p| p.index() >= n);
         if x.typ.has_records() {
             // the geometry the record commands rely on
             bad |= x.record_len == 0
@@ -408,7 +429,8 @@ pub(crate) fn read(slot: SlotId) -> Result<Image, FsError> {
 
 pub(super) fn read_from(p: &dyn Platform, slot: SlotId) -> Result<Image, FsError> {
     let manifest = read_manifest(p, slot);
-    let mut r = Reader { p, slot, generation: 0, chunk: 0, chunks: 0, buf: Vec::new(), len: 0, pos: 0, whole: false, crc: 0 };
+    let mut r =
+        Reader { p, slot, generation: 0, chunk: 0, chunks: 0, buf: Vec::new(), len: 0, pos: 0, whole: false, crc: 0 };
     let total = match manifest {
         Some(m) => {
             r.generation = m.generation;
@@ -437,7 +459,11 @@ pub(super) fn read_from(p: &dyn Platform, slot: SlotId) -> Result<Image, FsError
     let magic = u32::from_le_bytes([h[0], h[1], h[2], h[3]]);
     let n = u16::from_le_bytes([h[6], h[7]]) as usize;
     let data_len = u32::from_le_bytes([h[8], h[9], h[10], h[11]]);
-    if header_read.is_err() || magic != IMAGE_MAGIC || n == 0 || HEADER_SIZE as u64 + n as u64 * NODE_SIZE as u64 + u64::from(data_len) != total {
+    if header_read.is_err()
+        || magic != IMAGE_MAGIC
+        || n == 0
+        || HEADER_SIZE as u64 + n as u64 * NODE_SIZE as u64 + u64::from(data_len) != total
+    {
         loge!("invalid file system image (slot {})", slot);
         return Err(FsError::Corrupt);
     }

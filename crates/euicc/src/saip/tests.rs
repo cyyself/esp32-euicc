@@ -1,8 +1,8 @@
 use super::fcp::{DefaultValue, InitialContent};
 use super::*;
+use crate::tlv::Tag;
 use crate::uicc::fs::testutil::*;
 use crate::Euicc;
-use crate::tlv::Tag;
 use alloc::format;
 use alloc::string::String;
 
@@ -71,7 +71,8 @@ fn saip_vectors() {
     let base = pes(&gfm);
     let mut n = [0usize; 3];
     for (ln, w, expect) in vector_lines(&text) {
-        let iccid_arg = |s: &str| -> Option<[u8; 10]> { (s != "-").then(|| hex::decode(s).unwrap().try_into().unwrap()) };
+        let iccid_arg =
+            |s: &str| -> Option<[u8; 10]> { (s != "-").then(|| hex::decode(s).unwrap().try_into().unwrap()) };
         let got = match w[0] {
             "pkg" | "mut" => {
                 let upp = cache.entry(w[1].into()).or_insert_with(|| package(w[1])).clone();
@@ -117,7 +118,9 @@ fn streaming_as_whole() {
     }
     assert!(e.saip.ended());
     assert_eq!(e.saip.finish().unwrap().to_bytes(), whole);
-    assert!(e.saip.installer.is_none() && e.saip.finish().is_err() && e.saip.process(&Tlv::parse(&upp).unwrap()).is_err());
+    assert!(
+        e.saip.installer.is_none() && e.saip.finish().is_err() && e.saip.process(&Tlv::parse(&upp).unwrap()).is_err()
+    );
     assert!(e.saip.begin(None, 10).is_ok());
     e.saip.abort();
     let end = Tlv::parse(&[0xAA, 0x07, 0xA0, 0x05, 0x80, 0x00, 0x81, 0x01, 0x1f]).unwrap();
@@ -184,7 +187,15 @@ fn patterns() {
 #[test]
 fn internal_node_layouts() {
     let mut t = PinTable { n_pins: 1, n_puks: 1, ..PinTable::default() };
-    t.pins[0] = PinEntry { key: KeyRef(1), value: *b"1234\xff\xff\xff\xff", puk: Some(KeyRef(1)), attributes: PinAttributes(7), max: 3, left: 3, context: 0 };
+    t.pins[0] = PinEntry {
+        key: KeyRef(1),
+        value: *b"1234\xff\xff\xff\xff",
+        puk: Some(KeyRef(1)),
+        attributes: PinAttributes(7),
+        max: 3,
+        left: 3,
+        context: 0,
+    };
     t.puks[15] = PinEntry { key: KeyRef(0x81), context: 5, ..PinEntry::default() };
     let b = t.to_bytes();
     assert_eq!(hex::encode(&b[..19]), "010100000131323334ffffffff010703030000");
@@ -192,7 +203,14 @@ fn internal_node_layouts() {
     assert_eq!(b[4 + 15 * 31 + 14], 5);
     let mut o = OtaConfig { key_count: 1, ..OtaConfig::default() };
     o.keys[15] = OtaKey { kvn: 1, kid: 2, typ: 0x88, len: 16, key: [0xAA; 32] };
-    o.rfm[7] = OtaRfm { tars: [[1, 2, 3], [0; 3], [0; 3], [4, 5, 6]], tar_count: 2, msl: 0x16, access: 2, adf_aid_len: 7, adf_aid: [0xA0; 16] };
+    o.rfm[7] = OtaRfm {
+        tars: [[1, 2, 3], [0; 3], [0; 3], [4, 5, 6]],
+        tar_count: 2,
+        msl: 0x16,
+        access: 2,
+        adf_aid_len: 7,
+        adf_aid: [0xA0; 16],
+    };
     o.rfm_add[7] = [7, 8, 9];
     let b = o.encode();
     assert_eq!(&b[4 + 36 * 15..4 + 36 * 15 + 5], &[1, 2, 0x88, 16, 0xAA]);
@@ -205,7 +223,12 @@ fn internal_node_layouts() {
     assert_eq!((b[73 + 15], b[73 + 31], b[73 + 47], b[73 + 63], b[73 + 79]), (0, 1, 2, 4, 8));
     let params = |opts: u8| AkaParams { opts, ..AkaParams::default() };
     assert_eq!(
-        (tuak::res_len(&params(0x03)), tuak::res_len(&params(0x05)), tuak::mac_len(&params(0x10)), tuak::mac_len(&params(0x18))),
+        (
+            tuak::res_len(&params(0x03)),
+            tuak::res_len(&params(0x05)),
+            tuak::mac_len(&params(0x10)),
+            tuak::mac_len(&params(0x18))
+        ),
         (Some(32), None, Some(32), None)
     );
 }
@@ -325,26 +348,33 @@ fn fcp_constraints() {
     let parse = |h: &str| {
         let raw = hex::decode(std::format!("62{:02x}{h}", h.len() / 2)).unwrap();
         let t = Tlv::parse(&raw).unwrap();
-        let strict = Fcp::parse(&t).map(|f| (f.fid, f.size, f.sfi, f.life_cycle.0, f.arr.map(|a| a.as_bytes().len()))).map_err(drop);
+        let strict = Fcp::parse(&t)
+            .map(|f| (f.fid, f.size, f.sfi, f.life_cycle.0, f.arr.map(|a| a.as_bytes().len())))
+            .map_err(drop);
         let compat = {
             let _c = crate::CCompat::on();
-            Fcp::parse(&t).map(|f| (f.fid, f.size, f.sfi, f.life_cycle.0, f.arr.map(|a| a.as_bytes().len()))).map_err(drop)
+            Fcp::parse(&t)
+                .map(|f| (f.fid, f.size, f.sfi, f.life_cycle.0, f.arr.map(|a| a.as_bytes().len())))
+                .map_err(drop)
         };
         (strict, compat)
     };
     let ok = parse("820241218302 6f01 800200 0a 880150 8a0105 8b0103".replace(' ', "").as_str());
-    assert_eq!(ok, (Ok((Some(0x6F01), Some(10), Some(10), 5, Some(1))), Ok((Some(0x6F01), Some(10), Some(10), 5, Some(1)))));
+    assert_eq!(
+        ok,
+        (Ok((Some(0x6F01), Some(10), Some(10), 5, Some(1))), Ok((Some(0x6F01), Some(10), Some(10), 5, Some(1))))
+    );
     for (bad, compat) in [
-        ("8a00", (None, None, None, 5, None)),                       // lcsi SIZE(1)
-        ("8b00", (None, None, None, 5, None)),                       // securityAttributesReferenced SIZE(1..3)
-        ("83026f0183026f02", (Some(0x6F02), None, None, 5, None)),   // a field twice
-        ("88020800", (None, None, Some(1), 5, None)),                // shortEFID SIZE(0..1)
-        ("80050000000100", (None, Some(1), None, 5, None)),          // efFileSize over 4 bytes
-        ("8000", (None, Some(0), None, 5, None)),                    // efFileSize empty
-        ("83016f", (None, None, None, 5, None)),                     // fileID SIZE(2)
-        ("820141", (None, None, None, 5, None)),                     // fileDescriptor SIZE(2..4)
-        ("8403a00000", (None, None, None, 5, None)),                 // dfName SIZE(5..16)
-        ("83026f018a05", (Some(0x6F01), None, None, 5, None)),       // a truncated field
+        ("8a00", (None, None, None, 5, None)),                     // lcsi SIZE(1)
+        ("8b00", (None, None, None, 5, None)),                     // securityAttributesReferenced SIZE(1..3)
+        ("83026f0183026f02", (Some(0x6F02), None, None, 5, None)), // a field twice
+        ("88020800", (None, None, Some(1), 5, None)),              // shortEFID SIZE(0..1)
+        ("80050000000100", (None, Some(1), None, 5, None)),        // efFileSize over 4 bytes
+        ("8000", (None, Some(0), None, 5, None)),                  // efFileSize empty
+        ("83016f", (None, None, None, 5, None)),                   // fileID SIZE(2)
+        ("820141", (None, None, None, 5, None)),                   // fileDescriptor SIZE(2..4)
+        ("8403a00000", (None, None, None, 5, None)),               // dfName SIZE(5..16)
+        ("83026f018a05", (Some(0x6F01), None, None, 5, None)),     // a truncated field
     ] {
         assert_eq!(parse(bad), (Err(()), Ok(compat)), "{bad}");
     }
@@ -359,7 +389,8 @@ fn replace_pe(upp: &[u8], index: usize, pe: &[u8]) -> Vec<u8> {
 
 /// `pe` rebuilt with its field `tag` changed by `f` (none: removed).
 fn edit_field(pe: &Tlv<'_>, tag: Tag, f: impl Fn(&Tlv<'_>) -> Option<Vec<u8>>) -> Vec<u8> {
-    let val: Vec<u8> = pe.children().flat_map(|t| if t.tag == tag { f(&t).unwrap_or_default() } else { t.raw.to_vec() }).collect();
+    let val: Vec<u8> =
+        pe.children().flat_map(|t| if t.tag == tag { f(&t).unwrap_or_default() } else { t.raw.to_vec() }).collect();
     crate::tlv::tlv(pe.tag, &val)
 }
 
@@ -384,7 +415,8 @@ fn incomplete_pes_fail() {
     let (strict, compat) = strict_and_compat(&replace_pe(&upp, 4, &edit_field(&usim, Tag(0xA3), |_| None)));
     assert!(strict == "12 -" && ok(&compat), "{strict} / {compat}");
     // EF.IMSI with a truncated fillFileContent after its FCP
-    let truncated = edit_field(&usim, Tag(0xA3), |t| Some(crate::tlv::tlv(t.tag, &[t.val, &[0x83, 0x05, 0x01]].concat())));
+    let truncated =
+        edit_field(&usim, Tag(0xA3), |t| Some(crate::tlv::tlv(t.tag, &[t.val, &[0x83, 0x05, 0x01]].concat())));
     let (strict, compat) = strict_and_compat(&replace_pe(&upp, 4, &truncated));
     assert!(strict == "12 -" && ok(&compat), "{strict} / {compat}");
     // the AKA PE with a truncated element after its own
@@ -393,7 +425,8 @@ fn incomplete_pes_fail() {
     let (strict, compat) = strict_and_compat(&replace_pe(&upp, 8, &aka));
     assert!(strict == "12 -" && ok(&compat), "{strict} / {compat}");
     // a GFM: in the MF, an EF 6F01 of 2 bytes, then a fillFileContent cut short
-    let gfm = hex::decode("a121a0058000810110a118301680023f00620c820241218302 6f0180020002 8105aabb".replace(' ', "")).unwrap();
+    let gfm = hex::decode("a121a0058000810110a118301680023f00620c820241218302 6f0180020002 8105aabb".replace(' ', ""))
+        .unwrap();
     let mut p = pes(&upp);
     p.insert(13, &gfm);
     let (strict, compat) = strict_and_compat(&p.concat());
@@ -406,7 +439,8 @@ fn incomplete_pes_fail() {
     let (strict, compat) = strict_and_compat(&p.concat());
     assert!(ok(&strict) && ok(&compat), "{strict} / {compat}");
     // a GFM createFCP with an invalid FCP (lcsi without a value)
-    let gfm = hex::decode("a11fa0058000810110a116301480023f00620e820241218302 6f0180020002 8a00".replace(' ', "")).unwrap();
+    let gfm =
+        hex::decode("a11fa0058000810110a116301480023f00620e820241218302 6f0180020002 8a00".replace(' ', "")).unwrap();
     let mut p = pes(&upp);
     p.insert(13, &gfm);
     let (strict, compat) = strict_and_compat(&p.concat());
@@ -426,7 +460,12 @@ fn c_vectors_with_corrected_rules() {
         let (_, w, expect) = vector_lines(&text).find(|(_, w, _)| w[0] == "raw" && w[1] == name).unwrap();
         (raw_package(w[2], &base), String::from(expect.unwrap()))
     };
-    for (name, strict) in [("gfm_records_u16_wrap5", "12 -"), ("gfm_adf_aka_map_miss", "12 -"), ("pins_many", "10 -"), ("pins_local_ctx", "10 -")] {
+    for (name, strict) in [
+        ("gfm_records_u16_wrap5", "12 -"),
+        ("gfm_adf_aka_map_miss", "12 -"),
+        ("pins_many", "10 -"),
+        ("pins_local_ctx", "10 -"),
+    ] {
         let (upp, compat) = vector(name);
         assert!(compat.starts_with("0 "), "{name}: {compat}");
         assert_eq!(result(&upp, None), strict, "{name}");
@@ -451,7 +490,10 @@ fn aka_mapping_source_is_one_naa() {
     // an AKA PE before the End PE (for the ISIM, the last NAA) mapping `source`
     let mapped = |source: &[u8]| {
         let header = hex::decode("a00580008101 30".replace(' ', "")).unwrap();
-        let mapping = crate::tlv::tlv(Tag(0xA0), &[crate::tlv::tlv(Tag(0x80), &[0x00]), crate::tlv::tlv(Tag(0x81), source)].concat());
+        let mapping = crate::tlv::tlv(
+            Tag(0xA0),
+            &[crate::tlv::tlv(Tag(0x80), &[0x00]), crate::tlv::tlv(Tag(0x81), source)].concat(),
+        );
         let pe = crate::tlv::tlv(Tag(0xA4), &[header, crate::tlv::tlv(Tag(0xA1), &mapping)].concat());
         let mut p = pes(&upp);
         p.insert(p.len() - 1, &pe);
@@ -475,12 +517,21 @@ fn internal_files_kept_from_package_files() {
     let im = build_fs(&upp, None).unwrap();
     let is_usim = |n: &Node| n.typ == FileType::Adf && n.aid_starts_with(&AID_USIM);
     let adf = im.find(is_usim).unwrap();
-    let aka = |im: &Image| im.find(|n| n.typ == FileType::Internal && n.fid == FID_INT_AKA && n.parent == Some(adf)).map(|k| im.content(k).to_vec());
+    let aka = |im: &Image| {
+        im.find(|n| n.typ == FileType::Internal && n.fid == FID_INT_AKA && n.parent == Some(adf))
+            .map(|k| im.content(k).to_vec())
+    };
     let keys = aka(&im).unwrap();
     // a GFM: in the ADF, a transparent EF FF01 of 16 bytes
     let [hi, lo] = im[adf].fid.to_be_bytes();
-    let cmd = [&[0x80, 0x04, 0x3F, 0x00, hi, lo][..], &hex::decode("620c82024121 8302ff01 80020010".replace(' ', "")).unwrap()].concat();
-    let gfm = [&hex::decode("a0058000810110").unwrap()[..], &crate::tlv::tlv(Tag(0xA1), &crate::tlv::tlv(Tag(0x30), &cmd))].concat();
+    let cmd = [
+        &[0x80, 0x04, 0x3F, 0x00, hi, lo][..],
+        &hex::decode("620c82024121 8302ff01 80020010".replace(' ', "")).unwrap(),
+    ]
+    .concat();
+    let gfm =
+        [&hex::decode("a0058000810110").unwrap()[..], &crate::tlv::tlv(Tag(0xA1), &crate::tlv::tlv(Tag(0x30), &cmd))]
+            .concat();
     let gfm = crate::tlv::tlv(Tag(0xA1), &gfm);
     // before the AKA PE (8) and again before the End PE (13)
     let mut p = pes(&upp);
@@ -489,7 +540,8 @@ fn internal_files_kept_from_package_files() {
     let im2 = build_fs(&p.concat(), None).unwrap();
     assert_eq!(im2.find(is_usim), Some(adf));
     assert_eq!(aka(&im2).as_ref(), Some(&keys));
-    let efs: Vec<NodeId> = im2.iter().filter(|(_, n)| n.fid == 0xFF01 && n.typ == FileType::Transparent).map(|(id, _)| id).collect();
+    let efs: Vec<NodeId> =
+        im2.iter().filter(|(_, n)| n.fid == 0xFF01 && n.typ == FileType::Transparent).map(|(id, _)| id).collect();
     assert_eq!(efs.len(), 1);
     assert!(im2.content(efs[0]).iter().all(|&b| b == UNSET));
 }
@@ -522,8 +574,10 @@ fn links_never_reach_internal_files() {
     // a transparent EF FF04 linked to ADF/FF01
     match with_gfm(&["620e82024121 8302ff04 c704ADFff01"]) {
         Ok(im2) => {
-            let aka = im2.find(|n| n.typ == FileType::Internal && n.fid == FID_INT_AKA && n.parent == Some(adf)).unwrap();
-            let shared: Vec<NodeId> = im2.iter().filter(|&(id, _)| id != aka && im2.same_content(id, aka)).map(|(id, _)| id).collect();
+            let aka =
+                im2.find(|n| n.typ == FileType::Internal && n.fid == FID_INT_AKA && n.parent == Some(adf)).unwrap();
+            let shared: Vec<NodeId> =
+                im2.iter().filter(|&(id, _)| id != aka && im2.same_content(id, aka)).map(|(id, _)| id).collect();
             assert!(shared.is_empty(), "the AKA parameters are shared with {shared:?}");
         }
         Err(e) => assert_eq!(e, InstallError::PeProcessing),
@@ -533,7 +587,8 @@ fn links_never_reach_internal_files() {
         let mut cmds = Vec::new();
         let ef = hex::decode("620c820241218302ff0180020010").unwrap();
         cmds.extend(crate::tlv::tlv(Tag(0x30), &[&[0x80, 0x04, 0x3F, 0x00, hi, lo][..], &ef].concat()));
-        let link = hex::decode(std::format!("620e82024121 8302 6ff0 c704{hi:02X}{lo:02X}ff01").replace(' ', "")).unwrap();
+        let link =
+            hex::decode(std::format!("620e82024121 8302 6ff0 c704{hi:02X}{lo:02X}ff01").replace(' ', "")).unwrap();
         cmds.extend(crate::tlv::tlv(Tag(0x30), &[&[0x80, 0x02, 0x3F, 0x00][..], &link].concat()));
         let gfm = [&hex::decode("a0058000810110").unwrap()[..], &crate::tlv::tlv(Tag(0xA1), &cmds)].concat();
         let gfm = crate::tlv::tlv(Tag(0xA1), &gfm);

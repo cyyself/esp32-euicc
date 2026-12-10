@@ -92,7 +92,15 @@ fn pull(out: &mut [u8], s: &State, off: usize) {
 
 /// The permutations of IN.  `k` is used up to 32 bytes (the NAA checks it is
 /// 16 or 32 before running the algorithm).
-fn core(top: &[u8; 32], instance: u8, rand: Option<&[u8; 16]>, amf: Option<&[u8; 2]>, sqn: Option<&[u8; 6]>, k: &[u8], iterations: u32) -> State {
+fn core(
+    top: &[u8; 32],
+    instance: u8,
+    rand: Option<&[u8; 16]>,
+    amf: Option<&[u8; 2]>,
+    sqn: Option<&[u8; 6]>,
+    k: &[u8],
+    iterations: u32,
+) -> State {
     let k = &k[..k.len().min(KEY_MAX)];
     let mut s = [0u8; 200];
     push(&mut s, TOPC_OFFSET, top);
@@ -343,7 +351,8 @@ mod tests {
             _ => 2,
         }) << 3
             | if kl == 32 { 0x40 } else { 0 };
-        let mut p = AkaParams { algo: Algorithm::Tuak as u8, opts, klen: k.len() as u8, keccak: it, ..Default::default() };
+        let mut p =
+            AkaParams { algo: Algorithm::Tuak as u8, opts, klen: k.len() as u8, keccak: it, ..Default::default() };
         p.k[..k.len()].copy_from_slice(k);
         p.opc.copy_from_slice(topc);
         p
@@ -377,8 +386,14 @@ mod tests {
         let mut p = AkaParams::default();
         for opts in 0..=255u8 {
             p.opts = opts;
-            assert_eq!(res_len(&p), [Some(4), Some(8), Some(16), Some(32), None, None, None, None][(opts & 7) as usize]);
-            assert_eq!(mac_len(&p), [Some(8), Some(16), Some(32), None, None, None, None, None][((opts >> 3) & 7) as usize]);
+            assert_eq!(
+                res_len(&p),
+                [Some(4), Some(8), Some(16), Some(32), None, None, None, None][(opts & 7) as usize]
+            );
+            assert_eq!(
+                mac_len(&p),
+                [Some(8), Some(16), Some(32), None, None, None, None, None][((opts >> 3) & 7) as usize]
+            );
             assert_eq!(ck_ik_len(&p), if opts & 0x40 != 0 { 32 } else { 16 });
         }
         // invalid sizes and key lengths do not panic
@@ -400,7 +415,13 @@ mod tests {
             // opts klen keccak K TOP TOPc RAND SQN AMF f1 f1* res ck ik ak ak* ("-": empty)
             let f: Vec<&str> = line.split(' ').map(|x| if x == "-" { "" } else { x }).collect();
             let num = |i: usize| u8::from_str_radix(f[i], 16).unwrap();
-            let mut p = AkaParams { algo: Algorithm::Tuak as u8, opts: num(0), klen: num(1), keccak: num(2), ..Default::default() };
+            let mut p = AkaParams {
+                algo: Algorithm::Tuak as u8,
+                opts: num(0),
+                klen: num(1),
+                keccak: num(2),
+                ..Default::default()
+            };
             let k = hx(f[3]);
             p.k[..k.len()].copy_from_slice(&k);
             let top: [u8; 32] = hx(f[4]).try_into().unwrap();

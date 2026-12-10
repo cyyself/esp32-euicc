@@ -299,7 +299,11 @@ impl Euicc {
         if list.len() > HASHES_MAX {
             return Err(AramListError::TooLong);
         }
-        let stored = if list.is_empty() { plat().storage_erase(KEY_HASHES) } else { plat().storage_write(KEY_HASHES, list.as_bytes()) };
+        let stored = if list.is_empty() {
+            plat().storage_erase(KEY_HASHES)
+        } else {
+            plat().storage_write(KEY_HASHES, list.as_bytes())
+        };
         stored.map_err(|_| AramListError::NotStored)?;
         self.aram.stored = Some(list.into());
         Ok(())
@@ -417,7 +421,8 @@ mod tests {
         t.children()
             .filter(|r| {
                 let rf = r.find(Tag(0xE1)).unwrap();
-                rf.find(Tag(0x4F)).is_none_or(|a| a.val == [0xFF; 6]) && r.find(Tag(0xE3)).unwrap().find(Tag(0xDB)).is_some()
+                rf.find(Tag(0x4F)).is_none_or(|a| a.val == [0xFF; 6])
+                    && r.find(Tag(0xE3)).unwrap().find(Tag(0xDB)).is_some()
             })
             .map(|r| r.find(Tag(0xE1)).unwrap().find(Tag(0xC1)).unwrap().val.to_vec())
             .collect()
@@ -436,7 +441,8 @@ mod tests {
         // the default: every app reaches the ISD-R, the community apps everything
         e.cfg.aram_hashes = "*,community,0102,zz".into();
         let all = all_rules(&mut e);
-        let rules: Vec<_> = Tlv::parse_exact(&all).unwrap().children().map(|r| r.find(Tag(0xE1)).unwrap().val.to_vec()).collect();
+        let rules: Vec<_> =
+            Tlv::parse_exact(&all).unwrap().children().map(|r| r.find(Tag(0xE1)).unwrap().val.to_vec()).collect();
         assert_eq!(rules.len(), 2 * COMMUNITY.len() + 1); // 2 per community key, "*"; "0102" and "zz" are no hashes
         assert_eq!(rules[0][2..5], EASY); // C1 14 <hash>: carrier privileges first
         assert_eq!(rules[1][..5], [0x4F, 0x00, 0xC1, 0x14, 0x2A]);
@@ -449,7 +455,9 @@ mod tests {
         assert!(!omapi_allows(&all, &USIM, &other));
 
         // without "*": only the listed apps
-        e.cfg.aram_hashes = "community, community;0123456789ABCDEF0123456789ABCDEF01234567,D1C0F48B370E74D4EA4770ED4C3CD70A3198D31F".into();
+        e.cfg.aram_hashes =
+            "community, community;0123456789ABCDEF0123456789ABCDEF01234567,D1C0F48B370E74D4EA4770ED4C3CD70A3198D31F"
+                .into();
         let all = all_rules(&mut e);
         assert_eq!(carrier_hashes(&all), [community.clone(), alloc::vec![other.clone()]].concat()); // no duplicates
         assert!(omapi_allows(&all, &AID_ISDR, &other));

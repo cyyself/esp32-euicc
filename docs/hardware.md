@@ -1,21 +1,21 @@
-# Hardware: connecting the ESP32-S3 to a SIM interface
+# Hardware: connecting the ESP32 to a SIM interface
 
-The ESP32-S3 plays the role of the **card**. The phone, modem or USB card reader
+The ESP32-S3 or ESP32-C6 plays the role of the **card**. The phone, modem or USB card reader
 is the **interface device (terminal)**. It supplies VCC, CLK and RST and owns the
 pull-up on I/O.
 
 ## Wiring
 
-| SIM contact (ISO 7816-2) | Signal | ESP32-S3 (default) | Notes |
-|---|---|---|---|
-| C1 | VCC | *not connected* (or to a sense divider) | Do **not** power the ESP32 from it |
-| C2 | RST | GPIO6 (`CONFIG_EUICC_RST_GPIO`) | input, internal pull-down |
-| C3 | CLK | GPIO5 (`CONFIG_EUICC_CLK_GPIO`) | input to PCNT, 1–20 MHz |
-| C5 | GND | GND | common ground is mandatory |
-| C7 | I/O | GPIO4 (`CONFIG_EUICC_IO_GPIO`) | open-drain, TX and RX on the same pin |
-| C4/C8 | (USB-IC / SWP) | n.c. | |
+| SIM contact (ISO 7816-2) | Signal | ESP32-S3 (default) | ESP32-C6 (default) | Notes |
+|---|---|---|---|---|
+| C1 | VCC | *not connected* (or to a sense divider) | *not connected* | Do **not** power the ESP32 from it |
+| C2 | RST | GPIO6 (`CONFIG_EUICC_RST_GPIO`) | GPIO20 | input, internal pull-down |
+| C3 | CLK | GPIO5 (`CONFIG_EUICC_CLK_GPIO`) | GPIO19 | input to PCNT, 1–20 MHz (ESP32-C6: up to about 10 MHz) |
+| C5 | GND | GND | GND | common ground is mandatory |
+| C7 | I/O | GPIO4 (`CONFIG_EUICC_IO_GPIO`) | GPIO18 | open-drain, TX and RX on the same pin |
+| C4/C8 | (USB-IC / SWP) | n.c. | n.c. | |
 
-Power the ESP32-S3 board from its own USB port. A SIM socket can only deliver
+Power the ESP32 board from its own USB port. A SIM socket can only deliver
 a few tens of mA, and the ESP32 needs about 50–100 mA.
 
 With a "SIM test board" or SIM extender (a flex PCB shaped like a SIM that plugs
@@ -42,12 +42,17 @@ the adapter or start the phone. Resistors do **not** make a 5 V or 1.8 V termina
 safe or working (see the next section).
 
 Pins and the other build options are the Kconfig menu *ESP32 eUICC*: set them in
-`firmware/sdkconfig.defaults` (`CONFIG_EUICC_IO_GPIO=...`) and rebuild. Modules with
-octal PSRAM (N16R8, N8R8) use GPIO33–37 for it, so do not move the SIM pins there.
+`firmware/<chip>/sdkconfig.defaults` (`CONFIG_EUICC_IO_GPIO=...`) and rebuild. On the
+ESP32-S3, modules with octal PSRAM (N16R8, N8R8) use GPIO33–37 for it, so do not move
+the SIM pins there. On the ESP32-C6 avoid the strapping pins (GPIO4, 5, 8, 9, 15),
+its USB pins (GPIO12/13: the console), UART0 (GPIO16/17: the ROM's boot messages) and the module's flash pins
+(GPIO24–30). The C6's PCNT samples CLK with its 40 MHz APB clock (the S3's: 80 MHz),
+so the measured frequency is reliable up to about 10 MHz; readers and phones use
+1–5 MHz.
 
 ## Voltage levels: read this first
 
-ESP32-S3 GPIOs are **3.3 V only and not 5 V tolerant**.
+ESP32-S3 and ESP32-C6 GPIOs are **3.3 V only and not 5 V tolerant**.
 
 | Terminal class | VCC | Direct connection to ESP32 |
 |---|---|---|
@@ -148,7 +153,7 @@ needs to change.
 
 ## Bring-up checklist
 
-1. Flash, open the console (UART0, 115200 baud), and check the boot log shows
+1. Flash, open the console (UART0 at 115200 baud; the ESP32-C6: its USB port), and check the boot log shows
    `eUICC ready, EID 89049032123451234512345678901235` and the ATR.
 2. Run `selftest`. Expect `selftest: core PASSED`.
    * There is no loopback test of the pin driver: check that the pins are free
@@ -161,7 +166,7 @@ needs to change.
 
 ## Troubleshooting
 
-Use the serial console (UART0, 115200 baud). `log 3` enables debug logs and
+Use the serial console (UART0 at 115200 baud; the ESP32-C6: its USB port). `log 3` enables debug logs and
 `status` shows the profiles and the last measured CLK.
 
 | Symptom | Likely cause |

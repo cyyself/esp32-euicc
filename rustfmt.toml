@@ -1,0 +1,6 @@
+# rustfmt for the whole repository: `cargo +stable fmt` here (crates/), `cargo fmt` in
+# firmware/<chip> (the shared firmware/src).  Stable options only.  Not formatted:
+# the generated tables and the rjcvm submodule (`#[rustfmt::skip]` on their `mod`).
+edition = "2021"
+max_width = 120
+use_small_heuristics = "Max"

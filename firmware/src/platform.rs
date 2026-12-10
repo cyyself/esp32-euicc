@@ -1,4 +1,4 @@
-//! The ESP32-S3 implementation of the core's platform services: the "euicc"
+//! The ESP32 implementation of the core's platform services: the "euicc"
 //! NVS partition, the TRNG, esp_timer, eFuse identity and ESP-IDF logging.
 
 use core::ffi::CStr;

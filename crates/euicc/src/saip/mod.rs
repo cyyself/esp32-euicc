@@ -14,6 +14,7 @@
 
 mod fcp;
 mod ota_config;
+#[rustfmt::skip] // generated: tools/gen_saip_templates.py
 pub(crate) mod templates;
 #[cfg(test)]
 mod tests;
@@ -24,7 +25,8 @@ use core::fmt;
 
 use crate::tlv::{self, Tag, Tlv, TlvIter};
 use crate::uicc::fs::{
-    self, fid, ArrRef, Builder, FileType, Image, Node, NodeFlags, NodeId, FID_INT_AKA, FID_INT_AUTHCNT, FID_INT_OTA, FID_INT_PINS,
+    self, fid, ArrRef, Builder, FileType, Image, Node, NodeFlags, NodeId, FID_INT_AKA, FID_INT_AUTHCNT, FID_INT_OTA,
+    FID_INT_PINS,
 };
 use crate::uicc::naa::{milenage, AkaParams, Algorithm};
 use crate::uicc::naa::{tuak, KeyRef, PinAttributes, PinEntry, PinTable, MAX_PIN_ENTRIES};
@@ -87,7 +89,8 @@ mod pe {
     pub(super) const NON_STANDARD: Tag = Tag(0xA9);
     pub(super) const END: Tag = Tag(0xAA);
     /// the template based PEs (mf [16] to ...): one-byte and two-byte tags
-    pub(super) const TEMPLATES: [core::ops::RangeInclusive<Tag>; 2] = [Tag(0xB0)..=Tag(0xBF), Tag(0xBF1F)..=Tag(0xBF30)];
+    pub(super) const TEMPLATES: [core::ops::RangeInclusive<Tag>; 2] =
+        [Tag(0xB0)..=Tag(0xBF), Tag(0xBF1F)..=Tag(0xBF30)];
     /// PEHeader, the first element of every PE: { mandated NULL, identification }
     pub(super) const PE_HEADER: Tag = Tag(0xA0);
     /// PEHeader.mandated
@@ -168,7 +171,8 @@ const AID_CSIM: [u8; 7] = [0xA0, 0x00, 0x00, 0x03, 0x43, 0x10, 0x02];
 const MAX_RECORD_LEN: u16 = 255;
 const MAX_RECORDS: u16 = 254;
 /// SAIP defaults: pinAttributes, maxNumOfAttemps-retryNumLeft of a PIN (3 / 3) and a PUK (10 / 10).
-const PIN_ATTRIBUTES_DEFAULT: PinAttributes = PinAttributes(PinAttributes::ENABLED | PinAttributes::CHANGE_ALLOWED | PinAttributes::STATE_CHANGE_ALLOWED);
+const PIN_ATTRIBUTES_DEFAULT: PinAttributes =
+    PinAttributes(PinAttributes::ENABLED | PinAttributes::CHANGE_ALLOWED | PinAttributes::STATE_CHANGE_ALLOWED);
 const PIN_RETRIES_DEFAULT: u8 = 0x33;
 const PUK_RETRIES_DEFAULT: u8 = 0xAA;
 /// The PIN context of a PIN defined before any DF: an index no node has.
@@ -434,7 +438,11 @@ impl Installer {
         let f = fcp.unwrap_or_default();
 
         let parent = parent.map(|p| self.b.df_target(p)); // files created in a DF link go to its DF
-        let mut n = Node { parent, life_cycle: if fcp.is_some() { f.life_cycle } else { fs::LifeCycle::ACTIVATED }, ..Node::default() };
+        let mut n = Node {
+            parent,
+            life_cycle: if fcp.is_some() { f.life_cycle } else { fs::LifeCycle::ACTIVATED },
+            ..Node::default()
+        };
         if f.special & SPECIAL_RW_DEACTIVATED != 0 && !crate::c_compat() {
             n.flags.insert(NodeFlags::RW_DEACTIVATED);
         }
@@ -561,8 +569,8 @@ impl Installer {
                 return Ok(None);
             }
         }
-        let mf_level =
-            matches!(n.typ, FileType::Mf | FileType::Adf) || parent.and_then(|p| self.b.image().node(p)).is_some_and(|p| p.typ == FileType::Mf);
+        let mf_level = matches!(n.typ, FileType::Mf | FileType::Adf)
+            || parent.and_then(|p| self.b.image().node(p)).is_some_and(|p| p.typ == FileType::Mf);
         n.arr = Self::security_attributes(f.arr, tf.map(|t| t.arr), mf_level);
 
         if n.typ == FileType::Mf && self.mf.is_some() {
@@ -572,7 +580,9 @@ impl Installer {
         // replace an existing file with the same FID in the same DF (a file
         // of the package: the installation's internal files stay)
         if !matches!(n.typ, FileType::Mf | FileType::Adf) {
-            let old = self.b.image().find(|x| x.parent == parent && x.fid == n.fid && !matches!(x.typ, FileType::None | FileType::Internal));
+            let old = self.b.image().find(|x| {
+                x.parent == parent && x.fid == n.fid && !matches!(x.typ, FileType::None | FileType::Internal)
+            });
             if let Some(old) = old {
                 self.b.remove(old);
             }
@@ -638,7 +648,11 @@ impl Installer {
         let Some(tpl) = find_template(&oid) else {
             // the files are not created: fine for an optional PE only
             let m = pe_mandated(pe);
-            logw!("SAIP: unsupported template in PE {:X}{}", pe.tag, if m { " (mandated: installation fails)" } else { " ignored" });
+            logw!(
+                "SAIP: unsupported template in PE {:X}{}",
+                pe.tag,
+                if m { " (mandated: installation fails)" } else { " ignored" }
+            );
             return if m { Err(PeProcessing) } else { Ok(()) };
         };
         logd!("SAIP: template {}", tpl.name);
@@ -788,7 +802,11 @@ impl Installer {
             p.left = retries & 0x0F;
             let ctx = self.pin_ctx.or(self.mf).map_or(NO_PIN_CONTEXT, u16::from);
             p.context = ctx;
-            let (tab, count) = if puk { (&mut self.pins.puks, &mut self.pins.n_puks) } else { (&mut self.pins.pins, &mut self.pins.n_pins) };
+            let (tab, count) = if puk {
+                (&mut self.pins.puks, &mut self.pins.n_puks)
+            } else {
+                (&mut self.pins.pins, &mut self.pins.n_pins)
+            };
             let used = &tab[..*count as usize];
             // the same key reference again: global PINs once, local PINs once per context
             if used.iter().any(|x| x.key == p.key && (!p.key.is_local() || x.context == p.context)) {
@@ -874,7 +892,13 @@ impl Installer {
             if let Some(t) = ap.find(tag::AUTH_COUNTER_MAX).filter(|t| t.len() == AUTH_COUNTER_MAX_LEN) {
                 if self.internal_file(self.mf, FID_INT_AUTHCNT).is_none() {
                     // authCounterMax: the AUTHENTICATE commands of all NAAs over the profile's life
-                    let cn = Node { typ: FileType::Internal, fid: FID_INT_AUTHCNT, parent: self.mf, size: AUTH_COUNTER_SIZE, ..Node::default() };
+                    let cn = Node {
+                        typ: FileType::Internal,
+                        fid: FID_INT_AUTHCNT,
+                        parent: self.mf,
+                        size: AUTH_COUNTER_SIZE,
+                        ..Node::default()
+                    };
                     let ci = self.b.add(&cn, 0).ok_or(InsufficientMemory)?;
                     self.b.content_mut(ci)[..AUTH_COUNTER_MAX_LEN].copy_from_slice(t.val);
                 }
@@ -898,7 +922,11 @@ impl Installer {
         if let Some(t) = pe.find(tag::SQN_INIT) {
             // sqnInit: SEQ values without IND, one per IND; kept as SEQ || IND
             for (ind, s) in TlvIter::new(t.val).take(p.sqn.len()).enumerate() {
-                let seq = if s.len() == SQN_LEN { s.val.iter().fold(0u64, |a, &b| a << 8 | u64::from(b)) & SQN_SEQ_MASK } else { 0 };
+                let seq = if s.len() == SQN_LEN {
+                    s.val.iter().fold(0u64, |a, &b| a << 8 | u64::from(b)) & SQN_SEQ_MASK
+                } else {
+                    0
+                };
                 if seq != 0 {
                     let v = seq << SQN_IND_BITS | ind as u64;
                     p.sqn[ind].copy_from_slice(&v.to_be_bytes()[8 - SQN_LEN..]);
@@ -915,7 +943,13 @@ impl Installer {
         let id = match self.internal_file(Some(naa), FID_INT_AKA) {
             Some(old) => old,
             None => {
-                let n = Node { typ: FileType::Internal, fid: FID_INT_AKA, parent: Some(naa), size: AkaParams::SIZE as u32, ..Node::default() };
+                let n = Node {
+                    typ: FileType::Internal,
+                    fid: FID_INT_AKA,
+                    parent: Some(naa),
+                    size: AkaParams::SIZE as u32,
+                    ..Node::default()
+                };
                 self.b.add(&n, 0).ok_or(InsufficientMemory)?
             }
         };
@@ -966,7 +1000,9 @@ impl Installer {
                 pe::PE_HEADER if i == 0 => {}
                 tag::INSTANCE_AID if instance.is_none() => instance = Some(t.val),
                 tag::TAR_LIST => {
-                    for tar in TlvIter::new(t.val).filter(|tar| tar.len() == TAR_LEN).take(RFM_MAX_TARS - r.tar_count as usize) {
+                    for tar in
+                        TlvIter::new(t.val).filter(|tar| tar.len() == TAR_LEN).take(RFM_MAX_TARS - r.tar_count as usize)
+                    {
                         r.tars[r.tar_count as usize].copy_from_slice(tar.val);
                         r.tar_count += 1;
                     }
@@ -1114,13 +1150,25 @@ impl Installer {
             logw!("SAIP: no end PE");
         }
 
-        let pins = Node { typ: FileType::Internal, fid: FID_INT_PINS, parent: Some(mf), size: PinTable::SIZE as u32, ..Node::default() };
+        let pins = Node {
+            typ: FileType::Internal,
+            fid: FID_INT_PINS,
+            parent: Some(mf),
+            size: PinTable::SIZE as u32,
+            ..Node::default()
+        };
         if let Some(id) = self.b.add(&pins, 0) {
             self.b.content_mut(id).copy_from_slice(&self.pins.to_bytes());
         }
 
         if self.ota.key_count != 0 || self.ota.rfm_count != 0 {
-            let ota = Node { typ: FileType::Internal, fid: FID_INT_OTA, parent: Some(mf), size: OTA_CFG_SIZE as u32, ..Node::default() };
+            let ota = Node {
+                typ: FileType::Internal,
+                fid: FID_INT_OTA,
+                parent: Some(mf),
+                size: OTA_CFG_SIZE as u32,
+                ..Node::default()
+            };
             if let Some(id) = self.b.add(&ota, 0) {
                 self.b.content_mut(id).copy_from_slice(&self.ota.encode());
             }

@@ -1,9 +1,11 @@
 //! UART drivers: the ISO 7816 I/O line (TX and RX on one open-drain pin) and
-//! the console.
+//! the console (unless it is on the USB Serial/JTAG port: usb_serial_jtag.rs).
 
 use core::ptr;
 
-use esp_idf_svc::sys::{self, esp, EspError};
+use esp_idf_svc::sys;
+#[cfg(not(esp_idf_esp_console_usb_serial_jtag))]
+use esp_idf_svc::sys::{esp, EspError};
 
 use super::gpio::{self, Mode, Pin, Pull};
 use super::{step, StepError};
@@ -43,7 +45,9 @@ impl Uart {
             flow_ctrl: sys::uart_hw_flowcontrol_t_UART_HW_FLOWCTRL_DISABLE,
             ..Default::default()
         };
-        config.__bindgen_anon_1.source_clk = sys::soc_module_clk_t_SOC_MOD_CLK_APB;
+        // the chip's default UART clock: APB on the ESP32-S3 and C3, the 80 MHz PLL
+        // on the ESP32-C6 (where APB is no UART clock)
+        config.__bindgen_anon_1.source_clk = sys::soc_periph_uart_clk_src_legacy_t_UART_SCLK_DEFAULT;
         let rx_buffer = i32::try_from(rx_buffer).unwrap_or(i32::MAX);
         const NO_PIN: i32 = sys::UART_PIN_NO_CHANGE;
         // SAFETY: driver calls with valid, fully initialised arguments, made
@@ -60,6 +64,7 @@ impl Uart {
             step("uart_set_pin", set_pin)?;
         }
         gpio::keep_open_drain(pin); // the terminal owns the pull-up
+
         // SAFETY: the driver installed above.
         unsafe { sys::uart_set_rx_timeout(port, rx_timeout_characters) };
         Ok(Uart(port))
@@ -108,6 +113,7 @@ impl Uart {
 /// Buffered, blocking input on the console UART `port` (long lines arrive at
 /// once): its driver with a receive buffer of `rx_buffer` bytes, used by the
 /// standard input and output from now on.
+#[cfg(not(esp_idf_esp_console_usb_serial_jtag))]
 pub(crate) fn install_console(port: sys::uart_port_t, rx_buffer: usize) -> Result<(), EspError> {
     let rx_buffer = i32::try_from(rx_buffer).unwrap_or(i32::MAX);
     // SAFETY: the console UART's driver (no transmit buffer, no event queue),

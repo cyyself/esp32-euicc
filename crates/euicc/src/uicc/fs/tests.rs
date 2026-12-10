@@ -1,8 +1,8 @@
-use crate::rsp::profiles::SlotId;
-use crate::tlv::Tag;
 use super::storage::{crc32, erase_in, read_from, store, stored_legacy_in, Key, Manifest};
 use super::testutil::*;
 use super::*;
+use crate::rsp::profiles::SlotId;
+use crate::tlv::Tag;
 use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -71,7 +71,10 @@ fn node_ids() {
     let im = Image::empty(&EID).unwrap();
     assert!(im.node(NodeId::from_index(-1i32)).is_none() && im.content(NodeId::from_index(-1i32)).is_empty());
     assert_eq!(im.mf(), Some(id(0)));
-    assert_eq!(im.iter().map(|(i, n)| (i.index(), n.fid)).collect::<std::vec::Vec<_>>(), [(0, 0x3F00), (1, 0x2FE2), (2, 0x2F00), (3, 0x2F06)]);
+    assert_eq!(
+        im.iter().map(|(i, n)| (i.index(), n.fid)).collect::<std::vec::Vec<_>>(),
+        [(0, 0x3F00), (1, 0x2FE2), (2, 0x2F00), (3, 0x2F06)]
+    );
     assert_eq!(im[id(3)].arr.record(), Some((0x2F06, 1)));
     assert_eq!(ArrRef::from_bytes(&[1, 2]).unwrap().record(), None);
     assert!(ArrRef::from_bytes(&[1, 2, 3, 4]).is_none() && ArrRef::default().is_empty());
@@ -90,7 +93,13 @@ fn builder_pages_and_links() {
     let mut ids = std::vec::Vec::new();
     for k in 0..21u16 {
         let size = if k == 7 { 9000 } else { 1000 };
-        ids.push(b.add(&Node { typ: FileType::Transparent, fid: 0x6F00 + k, parent: Some(mf), size, ..Node::default() }, k as u8).unwrap());
+        ids.push(
+            b.add(
+                &Node { typ: FileType::Transparent, fid: 0x6F00 + k, parent: Some(mf), size, ..Node::default() },
+                k as u8,
+            )
+            .unwrap(),
+        );
     }
     // 4 files per page; the large one a page of its own, the next one a new page
     assert_eq!(layout(b.image()), "0:4000,4000:3000,7000:9000,16000:4000,20000:4000,24000:4000,28000:1000");
@@ -155,7 +164,12 @@ fn storage_vectors() {
             "image" => {
                 let im = named_image(w[1]);
                 let b = im.to_bytes();
-                assert_eq!((sha_hex(&b), b.len().to_string(), layout(&im)), (w[2].to_string(), w[3].to_string(), w[4].to_string()), "image {}", w[1]);
+                assert_eq!(
+                    (sha_hex(&b), b.len().to_string(), layout(&im)),
+                    (w[2].to_string(), w[3].to_string(), w[4].to_string()),
+                    "image {}",
+                    w[1]
+                );
                 images.insert(w[1].to_string(), im);
                 continue;
             }
@@ -390,7 +404,8 @@ fn failed_erase_keeps_the_run() {
     let im = named_image("A");
     assert!(im.image_size() > 2 * super::storage::CHUNK_SIZE, "three chunks or more");
     store(&tp, &im, slot).unwrap();
-    let chunks = |tp: &TestPlat| tp.st().data.keys().filter(|k| k.starts_with("p4A")).cloned().collect::<std::vec::Vec<_>>();
+    let chunks =
+        |tp: &TestPlat| tp.st().data.keys().filter(|k| k.starts_with("p4A")).cloned().collect::<std::vec::Vec<_>>();
     let all = chunks(&tp);
     assert!(all.len() >= 3);
     tp.st().fail_erase = Some(Key::chunk(slot, 0, 1).as_str().to_string());
@@ -427,7 +442,8 @@ fn failed_manifest_erase_keeps_the_image() {
 #[test]
 fn parent_chains_walked_once() {
     let n = NodeId::MAX_NODES;
-    let mut nodes: std::vec::Vec<Node> = (0..n).map(|i| Node { typ: FileType::Df, parent: i.checked_sub(1).map(id), ..Node::default() }).collect();
+    let mut nodes: std::vec::Vec<Node> =
+        (0..n).map(|i| Node { typ: FileType::Df, parent: i.checked_sub(1).map(id), ..Node::default() }).collect();
     let t = std::time::Instant::now();
     assert!(super::storage::nodes_valid(&nodes, 0, None));
     assert!(t.elapsed() < std::time::Duration::from_secs(2), "{:?}", t.elapsed());

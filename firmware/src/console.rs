@@ -1,22 +1,32 @@
-//! The serial console on UART0: status, provisioning and identity, BLE and menu settings, machine-readable
+//! The serial console on UART0 (on the ESP32-C6: its USB Serial/JTAG port): status, provisioning and identity, BLE and menu settings, machine-readable
 //! APDU access for the tests ("apdu <hex>", "cardreset", "flush" -> "R:<hex>").
 
 use std::io::{Read, Write};
 use std::time::Duration;
 
-use esp_idf_svc::sys::{self, EspError};
+#[cfg(not(esp_idf_esp_console_usb_serial_jtag))]
+use esp_idf_svc::sys;
+use esp_idf_svc::sys::EspError;
 use euicc::platform::{Hex, Level};
 
 use crate::card::{self, Job, Op};
 use crate::idf::rtos::{self, TaskSpec};
+#[cfg(not(esp_idf_esp_console_usb_serial_jtag))]
 use crate::idf::uart;
+#[cfg(esp_idf_esp_console_usb_serial_jtag)]
+use crate::idf::usb_serial_jtag;
 
 /// The console task.
 pub(crate) const TASK: TaskSpec = TaskSpec { name: c"console", stack: 6144, priority: None, core: None };
 /// The console UART (UART0: the USB-UART bridge of the boards).
+#[cfg(not(esp_idf_esp_console_usb_serial_jtag))]
 const UART: sys::uart_port_t = sys::uart_port_t_UART_NUM_0;
-/// The UART driver's receive buffer: long APDU lines arrive at once.
-const UART_RX_BUFFER: usize = 2048;
+/// The console driver's receive buffer: long APDU lines arrive at once.
+const RX_BUFFER: usize = 2048;
+/// The USB Serial/JTAG driver's transmit buffer (a UART console writes straight
+/// to its FIFO).
+#[cfg(esp_idf_esp_console_usb_serial_jtag)]
+const TX_BUFFER: usize = 1024;
 /// The longest command line; a longer one is refused (never acted on truncated).
 const LINE_MAX: usize = 1399;
 /// The most bytes of an "apdu" command (a short command APDU fits).
@@ -175,8 +185,20 @@ fn console_task() {
 /// Buffered, blocking console input (long APDU lines), then the console task.
 pub(crate) fn start() -> Result<(), EspError> {
     // should it fail, the console polls
-    if let Err(e) = uart::install_console(UART, UART_RX_BUFFER) {
-        log::warn!(target: "console", "UART driver: {e}; the console polls");
+    if let Err(e) = install_driver() {
+        log::warn!(target: "console", "console driver: {e}; the console polls");
     }
     rtos::spawn_task(&TASK, console_task)
+}
+
+/// The console's driver: UART0's.
+#[cfg(not(esp_idf_esp_console_usb_serial_jtag))]
+fn install_driver() -> Result<(), EspError> {
+    uart::install_console(UART, RX_BUFFER)
+}
+
+/// The console's driver: the USB Serial/JTAG port's (`CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG`).
+#[cfg(esp_idf_esp_console_usb_serial_jtag)]
+fn install_driver() -> Result<(), EspError> {
+    usb_serial_jtag::install_console(RX_BUFFER, TX_BUFFER)
 }

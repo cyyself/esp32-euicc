@@ -41,7 +41,6 @@ const TD2_TA3_TB3_T15: u8 = 0x3F;
 /// TB3 (of T=15): b8 'eUICC-related functions supported' (ETSI TS 102 221).
 const TB3_EUICC: u8 = 0x82;
 
-
 /// Storage keys of other modules that the factory reset erases: the Java
 /// Card runtime's state, the SIM Toolkit menu setting, the card state.
 const KEY_JAVACARD_STATE: &str = "jcs";

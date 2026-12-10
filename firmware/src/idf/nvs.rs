@@ -1,4 +1,4 @@
-//! An NVS namespace of a non-default partition, opened read-write.
+//! An NVS namespace, opened read-write; the system partition's initialisation.
 //!
 //! (esp-idf-svc's `EspNvs` does not fit the card's storage: opening a custom
 //! partition erases it when it has no free pages or a newer NVS version, which
@@ -11,6 +11,24 @@ use core::ffi::{c_char, CStr};
 use core::ptr;
 
 use esp_idf_svc::sys::{self, esp, EspError};
+
+/// Initialise the system NVS partition ("nvs": the RF calibration data).  Unlike the
+/// card's partition it holds nothing that cannot be made again, so one NVS cannot
+/// use (no free pages, a newer NVS version) is erased.
+pub(crate) fn init_system() -> Result<(), EspError> {
+    // SAFETY: no arguments; the default partition of the partition table.
+    unsafe {
+        let r = sys::nvs_flash_init();
+        if r == sys::ESP_ERR_NVS_NO_FREE_PAGES as sys::esp_err_t
+            || r == sys::ESP_ERR_NVS_NEW_VERSION_FOUND as sys::esp_err_t
+        {
+            esp!(sys::nvs_flash_erase())?;
+            esp!(sys::nvs_flash_init())
+        } else {
+            esp!(r)
+        }
+    }
+}
 
 /// An NVS key: ASCII, at most 15 characters, NUL-terminated.
 pub(crate) struct Key([u8; sys::NVS_KEY_NAME_MAX_SIZE as usize]);

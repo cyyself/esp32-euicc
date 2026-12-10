@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Flash an ESP32-S3 with the esp32-euicc firmware and give it its own identity.
+"""Flash an ESP32-S3 or ESP32-C6 with the esp32-euicc firmware and give it its
+own identity.
 
-  tools/flash_euicc.py -p /dev/ttyUSB0
+  tools/flash_euicc.py -p /dev/ttyUSB0                  # ESP32-S3
+  tools/flash_euicc.py -p /dev/ttyUSB0 --chip esp32c6   # ESP32-C6
 
 1. erases the eUICC state and the system NVS (not phy_init; --keep-data skips this),
 2. flashes bootloader, partition table and app (firmware/mkimage.sh: bootloader.bin,
-   partitions.bin, esp32-euicc-fw.bin in firmware/target/xtensa-esp32s3-espidf/release,
+   partitions.bin, esp32-euicc-fw.bin in firmware/<chip>/target/<Rust target>/release,
    or the directory given with --build),
 3. issues a random EID: key generated on the card, eUICC certificates signed by a
    local test PKI (created on first use, default ~/.esp32-euicc/pki),
@@ -25,7 +27,8 @@ osmo-smdpp, copy PKI/certs to pysim/smdpp-data/<name> and start it with -c <name
 test SM-DP+).
 
 Needs esptool, pyserial and cryptography (pip install esptool pyserial cryptography).
-Use the board's USB-UART port (the console); the native USB port is the card reader.
+Use the board's console port: on the ESP32-S3 its USB-UART port (UART0; the native
+USB port is the card reader), on the ESP32-C6 its own USB port (USB Serial/JTAG).
 """
 import argparse
 import datetime
@@ -59,7 +62,26 @@ def data_partitions(table_bin):
     return out
 
 
-BUILD = os.path.join(HERE, '..', 'firmware', 'target', 'xtensa-esp32s3-espidf', 'release')
+# the chips with a board build: their Rust target (firmware/<chip>/.cargo/config.toml)
+CHIPS = {'esp32s3': 'xtensa-esp32s3-espidf', 'esp32c6': 'riscv32imac-esp-espidf'}
+# their chip ID in an image header (ESP-IDF esp_chip_id_t)
+CHIP_IDS = {'esp32s3': 9, 'esp32c6': 13}
+
+
+def image_chip_id(path):
+    """the chip ID of an ESP image (header: magic 0xE9, the chip ID at offset 12), None if
+    the file is no ESP image"""
+    with open(path, 'rb') as f:
+        header = f.read(16)
+    if len(header) < 16 or header[0] != 0xE9:
+        return None
+    return int.from_bytes(header[12:14], 'little')
+
+
+def release_build(chip):
+    """the release build of a chip folder (firmware/mkimage.sh writes the images there)"""
+    return os.path.join(HERE, '..', 'firmware', chip, 'target', CHIPS[chip], 'release')
+
 FILES = (('0x0', 'bootloader.bin'), ('0x8000', 'partitions.bin'), ('0x10000', 'esp32-euicc-fw.bin'))
 
 
@@ -75,8 +97,8 @@ def app_partition(table_bin):
     return None
 
 
-def esptool(port, baud, *args):
-    cmd = [sys.executable, '-m', 'esptool', '-p', port, '--chip', 'esp32s3', '-b', str(baud)] + list(args)
+def esptool(chip, port, baud, *args):
+    cmd = [sys.executable, '-m', 'esptool', '-p', port, '--chip', chip, '-b', str(baud)] + list(args)
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode:
         sys.stderr.write(r.stdout[-2000:] + r.stderr[-2000:])
@@ -98,7 +120,7 @@ def wait_console(port, timeout=20):
         except P.ConsoleError:
             con.close()
             time.sleep(0.5)
-    raise SystemExit('no answer on the console of %s (is it the USB-UART port?)' % port)
+    raise SystemExit('no answer on the console of %s (the S3: its USB-UART port; the C6: its USB port)' % port)
 
 
 def random_eid(ein):
@@ -121,10 +143,11 @@ def random_password(protocol):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('-p', '--port', required=True, help='serial port of the board (USB-UART), e.g. /dev/ttyUSB0')
-    ap.add_argument('--build', default=BUILD,
+    ap.add_argument('-p', '--port', required=True, help='console port of the board (S3: USB-UART; C6: its USB port), e.g. /dev/ttyUSB0')
+    ap.add_argument('--chip', choices=sorted(CHIPS), default='esp32s3', help='the board\'s chip (default esp32s3)')
+    ap.add_argument('--build',
                     help='directory with bootloader.bin, partitions.bin and esp32-euicc-fw.bin '
-                         '(default: the release build, firmware/mkimage.sh)')
+                         '(default: the chip\'s release build, firmware/mkimage.sh <chip>)')
     ap.add_argument('--pki', default=DEFAULT_PKI, help='test PKI directory (created if missing)')
     ap.add_argument('-b', '--baud', type=int, default=460800)
     ap.add_argument('--keep-data', action='store_true', help='do not erase the eUICC state')
@@ -146,13 +169,19 @@ def main():
     if a.eid and not P.eid_valid(a.eid):
         raise SystemExit('--eid: not a valid EID (32 digits, ISO 7064 MOD 97-10 check digits)')
 
-    build = os.path.abspath(a.build)
+    build = os.path.abspath(a.build or release_build(a.chip))
     if not a.no_flash:
         # everything checked before anything is erased
         missing = [f for _, f in FILES if not os.path.exists(os.path.join(build, f))]
         if missing:
             raise SystemExit('%s: %s not found (build the firmware, then firmware/mkimage.sh)'
                              % (build, ', '.join(missing)))
+        # images of another chip would be refused only after the erase below
+        for name in ('bootloader.bin', 'esp32-euicc-fw.bin'):
+            chip_id = image_chip_id(os.path.join(build, name))
+            if chip_id != CHIP_IDS[a.chip]:
+                raise SystemExit('%s: %s is not an image for the %s (chip ID %s, expected %d): '
+                                 'check --chip and --build' % (build, name, a.chip, chip_id, CHIP_IDS[a.chip]))
         table = os.path.join(build, 'partitions.bin')
         app = os.path.join(build, 'esp32-euicc-fw.bin')
         part = app_partition(table)
@@ -169,9 +198,9 @@ def main():
                 if label == 'phy_init':
                     continue  # RF calibration: nothing of the eUICC
                 print('erasing %-10s 0x%06X +0x%X' % (label, off, size))
-                esptool(a.port, a.baud, '--after', 'no_reset', 'erase_region', hex(off), hex(size))
+                esptool(a.chip, a.port, a.baud, '--after', 'no_reset', 'erase_region', hex(off), hex(size))
         print('flashing the firmware from %s ...' % build)
-        esptool(a.port, a.baud, '--before', 'default_reset', '--after', 'hard_reset', *write)
+        esptool(a.chip, a.port, a.baud, '--before', 'default_reset', '--after', 'hard_reset', *write)
     keep_identity = a.keep_data and not (a.eid or a.eid_from_mac or a.sgp26)
     keep_board = a.keep_data or a.no_flash  # its stored state is still there
 

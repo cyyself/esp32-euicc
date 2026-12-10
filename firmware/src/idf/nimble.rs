@@ -18,6 +18,16 @@ use core::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::ffi::CString;
 
 use esp_idf_svc::sys::{self, esp, EspError};
+// NimBLE's mbuf functions.  With Espressif's NimBLE-based controller (ESP32-C6) they
+// are the controller's, named r_os_*: os_mbuf.h renames them with macros, which
+// bindgen does not follow.
+#[cfg(not(all(esp_idf_soc_esp_nimble_controller, esp_idf_bt_controller_enabled)))]
+use esp_idf_svc::sys::{os_mbuf_free_chain, os_mbuf_len, os_msys_get_pkthdr};
+#[cfg(all(esp_idf_soc_esp_nimble_controller, esp_idf_bt_controller_enabled))]
+use esp_idf_svc::sys::{
+    r_os_mbuf_free_chain as os_mbuf_free_chain, r_os_mbuf_len as os_mbuf_len,
+    r_os_msys_get_pkthdr as os_msys_get_pkthdr,
+};
 
 /// The connection handle of no connection.
 pub(crate) const CONN_NONE: u16 = sys::BLE_HS_CONN_HANDLE_NONE as u16;
@@ -31,7 +41,9 @@ pub(crate) const EXT_ADV_SETS: usize = sys::CONFIG_BT_NIMBLE_MAX_EXT_ADV_INSTANC
 const PREFER_PUBLIC: c_int = 0;
 const NO_PRIVACY: c_int = 0;
 /// An advertising set's transmit power: 127 = no preference (HCI LE Set
-/// Extended Advertising Parameters); the level is set by [`set_tx_power`].
+/// Extended Advertising Parameters); the level is set by [`set_tx_power`]
+/// (not on the ESP32-C6: [`adv_configure`]).
+#[cfg(not(all(esp_idf_soc_esp_nimble_controller, esp_idf_bt_controller_enabled)))]
 const ADV_TX_POWER_NO_PREFERENCE: i8 = 127;
 /// `ble_gap_ext_adv_start`: advertise until stopped, without an event limit.
 const ADV_FOREVER: c_int = 0;
@@ -87,14 +99,30 @@ impl AttError {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum GapEvent {
     /// A link came up (`status`: of the feature exchange, see ble.rs).
-    Connect { status: i32, conn: u16 },
-    Disconnect { conn: u16, reason: i32 },
+    Connect {
+        status: i32,
+        conn: u16,
+    },
+    Disconnect {
+        conn: u16,
+        reason: i32,
+    },
     /// The client changed the notification setting of attribute `attr`
     /// (`notify` now, `was_notifying` before).
-    Subscribe { conn: u16, attr: u16, notify: bool, was_notifying: bool },
-    Mtu { conn: u16, mtu: u16 },
+    Subscribe {
+        conn: u16,
+        attr: u16,
+        notify: bool,
+        was_notifying: bool,
+    },
+    Mtu {
+        conn: u16,
+        mtu: u16,
+    },
     /// An advertising set ended (`reason` 0: in a connection).
-    AdvComplete { reason: i32 },
+    AdvComplete {
+        reason: i32,
+    },
     Other,
 }
 
@@ -122,7 +150,7 @@ pub(crate) struct Mbuf<'a> {
 impl Mbuf<'_> {
     pub(crate) fn len(&self) -> usize {
         // SAFETY: the mbuf chain NimBLE passed for the call.
-        usize::from(unsafe { sys::os_mbuf_len(self.om) })
+        usize::from(unsafe { os_mbuf_len(self.om) })
     }
 
     /// Copy the value into `buf`: its length, None if it does not fit or
@@ -189,7 +217,9 @@ unsafe extern "C" fn gap_event<H: Host>(event: *mut sys::ble_gap_event, arg: *mu
                 let m = event.__bindgen_anon_1.mtu;
                 GapEvent::Mtu { conn: m.conn_handle, mtu: m.value }
             }
-            sys::BLE_GAP_EVENT_ADV_COMPLETE => GapEvent::AdvComplete { reason: event.__bindgen_anon_1.adv_complete.reason },
+            sys::BLE_GAP_EVENT_ADV_COMPLETE => {
+                GapEvent::AdvComplete { reason: event.__bindgen_anon_1.adv_complete.reason }
+            }
             _ => GapEvent::Other,
         }
     };
@@ -236,15 +266,15 @@ pub(crate) fn start<H: Host>(
         sys::ble_svc_gap_init();
         sys::ble_svc_gatt_init();
     }
-    let ready = register_services::<H>(services)
-        .map_err(|_| EspError::from_infallible::<{ sys::ESP_FAIL }>())
-        .and_then(|()| {
+    let ready =
+        register_services::<H>(services).map_err(|_| EspError::from_infallible::<{ sys::ESP_FAIL }>()).and_then(|()| {
             // SAFETY: a plain NimBLE call.
             unsafe { sys::ble_att_set_preferred_mtu(preferred_mtu) };
             spawn()
         });
     if let Err(e) = ready {
         HOST_EVENT_READY.store(false, Ordering::SeqCst); // nothing may post it from now on
+
         // SAFETY: the port was initialised above; the host task does not run.
         unsafe { sys::nimble_port_deinit() };
         return Err(e);
@@ -491,12 +521,29 @@ pub(crate) const OWN_ADDRESS_RANDOM: u8 = sys::BLE_OWN_ADDR_RANDOM as u8;
 
 /// Configure advertising set `inst`: connectable and scannable legacy PDUs on
 /// the 1M PHY, `own_address_type`, the events to `H::on_gap_event` with `arg`.
-pub(crate) fn adv_configure<H: Host>(inst: u8, own_address_type: u8, arg: usize) -> Result<(), NimbleError> {
+/// `tx_dbm`: the set's transmit power, a controller level (then also set with
+/// [`set_tx_power`]).
+pub(crate) fn adv_configure<H: Host>(
+    inst: u8,
+    own_address_type: u8,
+    tx_dbm: i8,
+    arg: usize,
+) -> Result<(), NimbleError> {
+    // the ESP32-S3's controller takes the level from set_tx_power; Espressif's
+    // NimBLE-based one (ESP32-C6) gets it in the HCI parameters too, in case its
+    // per-set power call does not override them (its controller is a binary)
+    #[cfg(all(esp_idf_soc_esp_nimble_controller, esp_idf_bt_controller_enabled))]
+    let tx_power = tx_dbm;
+    #[cfg(not(all(esp_idf_soc_esp_nimble_controller, esp_idf_bt_controller_enabled)))]
+    let tx_power = {
+        let _ = tx_dbm;
+        ADV_TX_POWER_NO_PREFERENCE
+    };
     let mut params = sys::ble_gap_ext_adv_params {
         own_addr_type: own_address_type,
         primary_phy: sys::BLE_HCI_LE_PHY_1M as u8,
         secondary_phy: sys::BLE_HCI_LE_PHY_1M as u8,
-        tx_power: ADV_TX_POWER_NO_PREFERENCE,
+        tx_power,
         sid: inst,
         ..Default::default()
     };
@@ -504,7 +551,9 @@ pub(crate) fn adv_configure<H: Host>(inst: u8, own_address_type: u8, arg: usize)
     params.set_scannable(1);
     params.set_legacy_pdu(1);
     // SAFETY: valid parameters; the callback lives forever, its argument is a number.
-    check(unsafe { sys::ble_gap_ext_adv_configure(inst, &params, ptr::null_mut(), Some(gap_event::<H>), arg as *mut c_void) })
+    check(unsafe {
+        sys::ble_gap_ext_adv_configure(inst, &params, ptr::null_mut(), Some(gap_event::<H>), arg as *mut c_void)
+    })
 }
 
 /// The static random address of set `inst` (configured with [`OWN_ADDRESS_RANDOM`]).
@@ -556,16 +605,20 @@ pub(crate) fn adv_set_data(inst: u8, data: &AdvData<'_>, scan_response: bool) ->
     // SAFETY: the fields' pointers are valid for the calls (the data is copied
     // into the mbuf, which the set_data calls consume).
     unsafe {
-        let m = sys::os_msys_get_pkthdr(sys::BLE_HS_ADV_MAX_SZ as u16, 0);
+        let m = os_msys_get_pkthdr(sys::BLE_HS_ADV_MAX_SZ as u16, 0);
         if m.is_null() {
             return Err(NimbleError::NO_MEMORY);
         }
         let rc = sys::ble_hs_adv_set_fields_mbuf(&fields, m);
         if rc != 0 {
-            sys::os_mbuf_free_chain(m);
+            os_mbuf_free_chain(m);
             return Err(NimbleError(rc));
         }
-        check(if scan_response { sys::ble_gap_ext_adv_rsp_set_data(inst, m) } else { sys::ble_gap_ext_adv_set_data(inst, m) })
+        check(if scan_response {
+            sys::ble_gap_ext_adv_rsp_set_data(inst, m)
+        } else {
+            sys::ble_gap_ext_adv_set_data(inst, m)
+        })
     }
 }
 
@@ -606,11 +659,13 @@ pub(crate) enum PowerTarget {
 }
 
 /// Set the transmit power of `target` to the controller's level `level`
-/// (`esp_power_level_t`: 0 is the lowest).
+/// (`esp_power_level_t`, the lowest first: 0 on the ESP32-S3, 3 on the C6).
 pub(crate) fn set_tx_power(target: PowerTarget, level: usize) -> Result<(), EspError> {
     let (kind, handle) = match target {
         PowerTarget::Default => (sys::esp_ble_enhanced_power_type_t_ESP_BLE_ENHANCED_PWR_TYPE_DEFAULT, 0),
-        PowerTarget::Advertising(inst) => (sys::esp_ble_enhanced_power_type_t_ESP_BLE_ENHANCED_PWR_TYPE_ADV, u16::from(inst)),
+        PowerTarget::Advertising(inst) => {
+            (sys::esp_ble_enhanced_power_type_t_ESP_BLE_ENHANCED_PWR_TYPE_ADV, u16::from(inst))
+        }
         PowerTarget::Link(conn) => (sys::esp_ble_enhanced_power_type_t_ESP_BLE_ENHANCED_PWR_TYPE_CONN, conn),
     };
     let level = sys::esp_power_level_t::try_from(level).unwrap_or(0);

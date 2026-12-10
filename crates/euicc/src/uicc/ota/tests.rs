@@ -369,7 +369,10 @@ fn expanded_script_ends_when_full() {
     let _l = locks();
     erase_all();
     let mut e = boot(crate::StkMenu::PROFILES | crate::StkMenu::BLE, true); // the dummy profile
-    let rfm = config::Rfm { instance: config::RfmInstance::decode(&[0; config::RFM_SIZE]), access_domain_data: Default::default() };
+    let rfm = config::Rfm {
+        instance: config::RfmInstance::decode(&[0; config::RFM_SIZE]),
+        access_domain_data: Default::default(),
+    };
     let mf = e.fs.mf().unwrap();
     let iccid = e.fs.find_child(mf, 0x2FE2).unwrap();
     let before = e.fs.content(iccid).to_vec();
@@ -393,7 +396,10 @@ fn expanded_script_of_128_commands() {
     let _l = locks();
     erase_all();
     let mut e = boot(crate::StkMenu::PROFILES | crate::StkMenu::BLE, true); // the dummy profile
-    let rfm = config::Rfm { instance: config::RfmInstance::decode(&[0; config::RFM_SIZE]), access_domain_data: Default::default() };
+    let rfm = config::Rfm {
+        instance: config::RfmInstance::decode(&[0; config::RFM_SIZE]),
+        access_domain_data: Default::default(),
+    };
     let mf = e.fs.mf().unwrap();
     let iccid = e.fs.content(e.fs.find_child(mf, 0x2FE2).unwrap()).to_vec();
     // 121 SELECT EF.ICCID, then 7 READ BINARY of its 10 bytes (R-APDUs of 14)
@@ -431,7 +437,13 @@ fn counter_not_stored() {
     erase_all();
     let mut b = Builder::new().unwrap();
     let mf = b.add(&Node { typ: FileType::Mf, fid: 0x3F00, ..Node::default() }, 0).unwrap();
-    let cfg = Node { typ: FileType::Internal, fid: FID_INT_OTA, parent: Some(mf), size: OTA_CFG_SIZE as u32, ..Node::default() };
+    let cfg = Node {
+        typ: FileType::Internal,
+        fid: FID_INT_OTA,
+        parent: Some(mf),
+        size: OTA_CFG_SIZE as u32,
+        ..Node::default()
+    };
     let node = b.add(&cfg, 0).unwrap();
     let mut e = boot(crate::StkMenu::NONE, false);
     let slot = crate::rsp::profiles::SlotId::new(5).unwrap();
@@ -491,12 +503,23 @@ fn por_secured_as_asked() {
     use crate::uicc::fs::{Builder, FileType, Node, FID_INT_OTA};
     let mut b = Builder::new().unwrap();
     let mf = b.add(&Node { typ: FileType::Mf, fid: 0x3F00, ..Node::default() }, 0).unwrap();
-    let cfg = Node { typ: FileType::Internal, fid: FID_INT_OTA, parent: Some(mf), size: OTA_CFG_SIZE as u32, ..Node::default() };
+    let cfg = Node {
+        typ: FileType::Internal,
+        fid: FID_INT_OTA,
+        parent: Some(mf),
+        size: OTA_CFG_SIZE as u32,
+        ..Node::default()
+    };
     b.add(&cfg, 0).unwrap(); // no keys
     let fs = b.finish().unwrap();
     let config = StoredConfig::find(&fs).unwrap();
     let packet = CommandPacket::new(hx("000F0D0001151500000000000000000001")).unwrap();
-    let response = |security| ResponsePacket { command: packet.header(), security: packet::PorSecurity(security), status: PorStatus::Ok, data: &[0x01, 0x90, 0x00] };
+    let response = |security| ResponsePacket {
+        command: packet.header(),
+        security: packet::PorSecurity(security),
+        status: PorStatus::Ok,
+        data: &[0x01, 0x90, 0x00],
+    };
     assert!(response(0x01).encode(&config, 255).is_some(), "no security asked: sent");
     assert!(response(0x11).encode(&config, 255).is_none(), "ciphered, no KIc key");
     assert!(response(0x09).encode(&config, 255).is_none(), "a checksum, no KID key");

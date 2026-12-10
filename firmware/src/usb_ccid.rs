@@ -232,6 +232,7 @@ impl tinyusb::ClassDriver for CcidClass {
     fn reset() {
         new_bus_session();
         lock(&REASSEMBLY).clear(); // a new bus session reassembles from scratch
+
         // the host's card session is over: slot off, channels and RSP session ended
         // (the card task acts on the flag before any further request; the post wakes
         // it, without waiting: this runs in the TinyUSB task)

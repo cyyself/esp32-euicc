@@ -122,7 +122,8 @@ impl Euicc {
     fn script_command_has_data(&self, target: ScriptTarget<'_>, header: &[u8]) -> bool {
         match target {
             ScriptTarget::Rfm(_) => {
-                let header = Header { cla: header[0], ins: Ins(header[1]), p1: header[2], p2: header[3], p3: header[4] };
+                let header =
+                    Header { cla: header[0], ins: Ins(header[1]), p1: header[2], p2: header[3], p3: header[4] };
                 self.command_case(&header) != CommandData::None
             }
             ScriptTarget::Ram => crate::javacard::ram_has_data(header),

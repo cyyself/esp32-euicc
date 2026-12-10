@@ -5,9 +5,12 @@ edition = "2021"
 rust-version = "1.85"
 license = "MIT"
 description = "ESP32-S3 firmware of the eUICC: the euicc core with the ISO 7816, USB CCID and BLE drivers"
+# the sources are shared by the chip folders (firmware/src, firmware/build.rs)
+build = "../build.rs"
 
 [[bin]]
 name = "esp32-euicc-fw"
+path = "../src/main.rs"
 harness = false
 
 [profile.release]
@@ -27,30 +30,22 @@ qemu = []
 [dependencies]
 log = "0.4"
 esp-idf-svc = { version = "0.54", features = ["std", "binstart"] }
-euicc = { path = "../crates/euicc" }
+euicc = { path = "../../crates/euicc" }
 
 [build-dependencies]
 embuild = "0.33"
 
 [package.metadata.esp-idf-sys]
-esp_idf_sdkconfig_defaults = ["sdkconfig.defaults"]
+# the options of every chip, this chip's (later files win), and the partition
+# table (../env.sh writes it: ESP-IDF needs its absolute path); relative to this folder
+esp_idf_sdkconfig_defaults = ["../sdkconfig.defaults", "sdkconfig.defaults", "../target/sdkconfig.partitions"]
 
 # the "ESP32 eUICC" build options (Kconfig only; firmware/src/config.rs reads them)
 [[package.metadata.esp-idf-sys.extra_components]]
-component_dirs = ["components/euicc_config"]
+component_dirs = ["../components/euicc_config"]
 
+# the USB CCID reader (USB OTG: the ESP32-S3 has it, the ESP32-C6 not)
 [[package.metadata.esp-idf-sys.extra_components]]
 remote_component = { name = "espressif/esp_tinyusb", version = "^3.0.1" }
-bindings_header = "src/tinyusb_bindings.h"
+bindings_header = "../src/tinyusb_bindings.h"
 bindings_module = "tinyusb"
-
-# the cfgs esp-idf-sys sets from the "ESP32 eUICC" Kconfig booleans (firmware/src/config.rs)
-[lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = [
-    'cfg(esp_idf_euicc_usb_ccid)', 'cfg(esp_idf_euicc_ble)', 'cfg(esp_idf_euicc_ble_proto_9esim)',
-    'cfg(esp_idf_euicc_ble_proto_estk)', 'cfg(esp_idf_euicc_ble_proto_estk_red)', 'cfg(esp_idf_euicc_ble_proto_beesim)',
-    'cfg(esp_idf_euicc_stk_menu)', 'cfg(esp_idf_euicc_dummy_profile)', 'cfg(esp_idf_euicc_selftest_at_boot)',
-    'cfg(esp_idf_euicc_pin_counter_first)',
-    # set by esp-idf-sys for ESP-IDF 6.0 and newer
-    'cfg(esp_idf_version_at_least_6_0_0)',
-] }

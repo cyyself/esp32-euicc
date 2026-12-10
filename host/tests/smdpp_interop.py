@@ -108,7 +108,7 @@ def main():
     ap.add_argument('--url', default='http://127.0.0.1:8000')
     ap.add_argument('--matching-id', default='TS48v5_SAIP2.3_NoBERTLV')
     ap.add_argument('--pysim', help='pySim checkout: additionally verify the PIR exactly like osmo-smdpp')
-    ap.add_argument('--qemu', metavar='FLASH_IMAGE', help='use the ESP32-S3 firmware in QEMU')
+    ap.add_argument('--qemu', metavar='FLASH_IMAGE', help='use the firmware in QEMU (ESP32-S3, or ESP32-C3 for the RISC-V build)')
     args = ap.parse_args()
     es9 = Es9Client(args.url)
     state = tempfile.mkdtemp(prefix='euicc_interop_')
@@ -124,7 +124,7 @@ def main():
                 with open(efuse, 'wb') as f:
                     f.write(bytes(1024))
             card = QemuCard(flash, efuse)
-            print('running against the ESP32-S3 firmware in QEMU')
+            print('running against the firmware in QEMU')
         else:
             card = Card(args.shell, state)
         card.reset()

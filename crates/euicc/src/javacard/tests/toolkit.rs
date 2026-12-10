@@ -18,14 +18,15 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use std::sync::MutexGuard;
 
-use rjcvm::*;
 use super::JcTest;
 use crate::platform::{plat, testing};
-use rjcvm::FileCtx;
-use sim::Rec;
 use crate::Euicc;
+use rjcvm::FileCtx;
+use rjcvm::*;
+use sim::Rec;
 
-const TS48: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../host/testdata/TS48v5_SAIP2.3_NoBERTLV.der"));
+const TS48: &[u8] =
+    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../host/testdata/TS48v5_SAIP2.3_NoBERTLV.der"));
 const V_HELLO: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/jctk/hello.txt"));
 const V_EVENTS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/jctk/events.txt"));
 const V_USAT: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/jctk/usat.txt"));
@@ -45,15 +46,15 @@ pub(crate) mod sim {
     //! thread; and the check of the FileView commands against the recorded
     //! ones (testdata/jctk).
 
-    use rjcvm::FileCtx;
-    use crate::Euicc;
     use super::super::JcTest;
+    use crate::Euicc;
     use alloc::collections::VecDeque;
     use alloc::format;
     use alloc::string::String;
     use alloc::vec;
     use alloc::vec::Vec;
     use core::cell::RefCell;
+    use rjcvm::FileCtx;
 
     /// a recorded FileView command: the context before, the access domain,
     /// the command, the response, the context after
@@ -147,7 +148,12 @@ pub(crate) mod sim {
     /// POLLING OFF, else the applets waiting for the ProactiveHandler
     pub fn sys_update(e: &mut Euicc) {
         let Some(sys) = with(|s| s.sys) else { return };
-        if !e.terminal_profile_received() || e.proactive_pending() || e.rt(|r| r.toolkit().session_active()) || sys || e.proactive_refresh_outstanding() {
+        if !e.terminal_profile_received()
+            || e.proactive_pending()
+            || e.rt(|r| r.toolkit().session_active())
+            || sys
+            || e.proactive_refresh_outstanding()
+        {
             return;
         }
         let ev = e.rt(|r| r.toolkit().event_list());
@@ -161,8 +167,8 @@ pub(crate) mod sim {
             return;
         }
         let poll = e.rt(|r| r.toolkit().poll_interval());
-        let send_poll =
-            with(|s| poll != s.poll_sent && if poll != 0 { s.tp_bit(2, 0x20) } else { s.tp_bit(2, 0x40) }).unwrap_or(false);
+        let send_poll = with(|s| poll != s.poll_sent && if poll != 0 { s.tp_bit(2, 0x20) } else { s.tp_bit(2, 0x40) })
+            .unwrap_or(false);
         if send_poll {
             if poll != 0 {
                 let d = if poll > 255 { [0x00, (poll / 60).min(255) as u8] } else { [0x01, poll as u8] };
@@ -243,21 +249,23 @@ pub(crate) mod sim {
         with(|s| match s.ctx_log.pop_front() {
             Some(Rec::Exec { before: b, adp: ra, add: rd, capdu: rc, rapdu: rr, after: af })
                 if b == *before && ra == adp && rd == *add && rc == capdu && rr == rapdu && af == *after => {}
-            Some(Rec::Exec { before: b, adp: ra, add: rd, capdu: rc, rapdu: rr, after: af }) => s.mismatch.push(format!(
-                "uicc_ctx_exec {:?} {:02X} {} {} -> {} {:?}; C: {:?} {:02X} {} {} -> {} {:?}",
-                before,
-                adp,
-                hex::encode_upper(add),
-                hex::encode_upper(capdu),
-                hex::encode_upper(rapdu),
-                after,
-                b,
-                ra,
-                hex::encode_upper(rd),
-                hex::encode_upper(&rc),
-                hex::encode_upper(&rr),
-                af
-            )),
+            Some(Rec::Exec { before: b, adp: ra, add: rd, capdu: rc, rapdu: rr, after: af }) => {
+                s.mismatch.push(format!(
+                    "uicc_ctx_exec {:?} {:02X} {} {} -> {} {:?}; C: {:?} {:02X} {} {} -> {} {:?}",
+                    before,
+                    adp,
+                    hex::encode_upper(add),
+                    hex::encode_upper(capdu),
+                    hex::encode_upper(rapdu),
+                    after,
+                    b,
+                    ra,
+                    hex::encode_upper(rd),
+                    hex::encode_upper(&rc),
+                    hex::encode_upper(&rr),
+                    af
+                ))
+            }
             _ => s.mismatch.push(format!("uicc_ctx_exec {}: not run by C", hex::encode_upper(capdu))),
         });
     }
@@ -265,8 +273,11 @@ pub(crate) mod sim {
     /// a FileView SFI selection, checked against the next recorded one
     pub fn check_sfi(before: &FileCtx, sfi: u8, sw: u16, after: &FileCtx) {
         with(|s| match s.ctx_log.pop_front() {
-            Some(Rec::Sfi { before: b, sfi: f, sw: w, after: af }) if b == *before && f == sfi && w == sw && af == *after => {}
-            _ => s.mismatch.push(format!("uicc_ctx_select_sfi {:?} {} -> {:04X} {:?}: not as C", before, sfi, sw, after)),
+            Some(Rec::Sfi { before: b, sfi: f, sw: w, after: af })
+                if b == *before && f == sfi && w == sw && af == *after => {}
+            _ => {
+                s.mismatch.push(format!("uicc_ctx_select_sfi {:?} {} -> {:04X} {:?}: not as C", before, sfi, sw, after))
+            }
         });
     }
 }
@@ -339,7 +350,16 @@ fn parse_ctx(f: &[&str]) -> FileCtx {
 /// one operation of a scenario; its result as the C core's line shows it
 fn run_op(e: &mut Euicc, op: &str, a: &[&str]) -> String {
     match op {
-        "install" => format!("{}", if e.jc_install_profile_apps(&h(a[1]), crate::rsp::profiles::SlotId::new(a[0].parse().unwrap()).unwrap()).is_ok() { 0 } else { -1 }),
+        "install" => format!(
+            "{}",
+            if e.jc_install_profile_apps(&h(a[1]), crate::rsp::profiles::SlotId::new(a[0].parse().unwrap()).unwrap())
+                .is_ok()
+            {
+                0
+            } else {
+                -1
+            }
+        ),
         "apdu" => {
             let cmd = h(a[0]);
             let (d, sw) = apdu(e, &cmd);
@@ -369,7 +389,8 @@ fn run_op(e: &mut Euicc, op: &str, a: &[&str]) -> String {
         }
         "fsms" => {
             let applet = AppletId::from_index(a[0].parse().unwrap()).unwrap();
-            let p = e.rt(|r| r.toolkit().formatted_sms(applet, &h(a[1]), a[2].parse().unwrap(), a[3].parse().unwrap(), 100));
+            let p = e
+                .rt(|r| r.toolkit().formatted_sms(applet, &h(a[1]), a[2].parse().unwrap(), a[3].parse().unwrap(), 100));
             format!("{} {} {} {}", p.data.len(), u8::from(p.success), hx(&p.data), pending_of(e))
         }
         "usms" => {
@@ -445,12 +466,14 @@ fn run_op(e: &mut Euicc, op: &str, a: &[&str]) -> String {
             String::from("-")
         }
         "new" => {
-            let r = e.rt(|r| r.testing().new_object(
-                a[0].parse().unwrap(),
-                u32::from_str_radix(a[1], 16).unwrap(),
-                a[2].parse().unwrap(),
-                a[3].parse().unwrap(),
-            ));
+            let r = e.rt(|r| {
+                r.testing().new_object(
+                    a[0].parse().unwrap(),
+                    u32::from_str_radix(a[1], 16).unwrap(),
+                    a[2].parse().unwrap(),
+                    a[3].parse().unwrap(),
+                )
+            });
             format!("{} {}", r, take_exception(e))
         }
         "fill" => {
@@ -465,12 +488,10 @@ fn run_op(e: &mut Euicc, op: &str, a: &[&str]) -> String {
             e.rt(|r| r.testing().set_native(r0, k, alg, &aid));
             take_exception(e)
         }
-        "appobj" => {
-            match e.jcs().lookup_applet(&h(a[0])) {
-                Some(i) => format!("{} {}", i.index(), e.rt(|r| r.testing().applet_object(i))),
-                None => String::from("-1 0"),
-            }
-        }
+        "appobj" => match e.jcs().lookup_applet(&h(a[0])) {
+            Some(i) => format!("{} {}", i.index(), e.rt(|r| r.testing().applet_object(i))),
+            None => String::from("-1 0"),
+        },
         "regobj" => format!("{}", e.rt(|r| r.testing().toolkit_registry_object(a[0].parse().unwrap()))),
         "nat" => {
             let name = a[0];
@@ -733,7 +754,8 @@ fn jac_record_layout() {
 
 const AV_PKG: &[u8] = &[0xF0, 0x00, 0x00, 0x00, 0x07];
 const AV_AID: &[u8] = &[0xF0, 0x00, 0x00, 0x00, 0x07, 0x01];
-const AVAIL_TEST: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../host/testdata/javacard/AvailTest.ijc"));
+const AVAIL_TEST: &[u8] =
+    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../host/testdata/javacard/AvailTest.ijc"));
 
 /// suspend / resume through the toolkit (the VM keeps the parked frames aside,
 /// the TERMINAL RESPONSE resumes them), as jc/tests.rs suspend_resume did with
@@ -803,20 +825,20 @@ fn install_params() {
     // scenarios check installations with such parameters end to end)
     let (_g, mut e) = card();
     for (p, ok) in [
-        ("01001002", false),                  // 2 entries, none given
-        ("0100100200000111", true),           // (last, by the runtime), (1, 0x11)
-        ("0100100200110111", false),          // an identifier twice
-        ("010010010080", false),              // an identifier of the runtime
-        ("01090000", false),                  // 9 timers
+        ("01001002", false),                                   // 2 entries, none given
+        ("0100100200000111", true),                            // (last, by the runtime), (1, 0x11)
+        ("0100100200110111", false),                           // an identifier twice
+        ("010010010080", false),                               // an identifier of the runtime
+        ("01090000", false),                                   // 9 timers
         ("010000090000000000000000000000000000000000", false), // 9 menu entries
-        ("0100000007000008", true),           // 7 channels, no MSL, no TAR, 8 services
-        ("0100000008", false),                // 8 channels
-        ("0100000000020112", true),           // MSL '12'
-        ("0100000000020212", false),          // another MSL mechanism
+        ("0100000007000008", true),                            // 7 channels, no MSL, no TAR, 8 services
+        ("0100000008", false),                                 // 8 channels
+        ("0100000000020112", true),                            // MSL '12'
+        ("0100000000020212", false),                           // another MSL mechanism
         ("01000000000112", false),
-        ("01000000000003C00001", true),       // TAR C00001
+        ("01000000000003C00001", true), // TAR C00001
         ("01000000000002C000", false),
-        ("0100000000000009", false),          // 9 services
+        ("0100000000000009", false), // 9 services
         ("010000", false),
     ] {
         assert_eq!(e.rt(|r| r.testing().toolkit_parameters_acceptable(Some(&h(p)))), ok, "{p}");
@@ -825,15 +847,15 @@ fn install_params() {
     assert!(e.rt(|r| r.testing().toolkit_parameters_acceptable(None)));
     // UICC Access Application specific parameters (TS 102 226 8.2.1.3.2.2.2)
     for (p, ok) in [
-        ("00010000", true),                   // UICC: full access
-        ("0001FF00", true),                   // UICC: none
-        ("00010500", false),                  // ADP '05'
-        ("00 04 02010004 00", true),          // ADD PIN1 + ALWAYS
+        ("00010000", true),          // UICC: full access
+        ("0001FF00", true),          // UICC: none
+        ("00010500", false),         // ADP '05'
+        ("00 04 02010004 00", true), // ADD PIN1 + ALWAYS
         ("07 A0000000871002 04 02010004 00", true),
-        ("04 A0000000 01 00 00", false),       // an AID of 4 bytes
-        ("000100", false),                    // no DAP length
-        ("00010001", false),                  // a DAP longer than the data
-        ("0000", false),                      // no ADP
+        ("04 A0000000 01 00 00", false),                     // an AID of 4 bytes
+        ("000100", false),                                   // no DAP length
+        ("00010001", false),                                 // a DAP longer than the data
+        ("0000", false),                                     // no ADP
         ("0001000000010000000100000001000000010000", false), // 5 domains
     ] {
         let p: String = p.chars().filter(|c| !c.is_whitespace()).collect();

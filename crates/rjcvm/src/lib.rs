@@ -12,7 +12,9 @@ extern crate alloc;
 #[cfg(all(javacard, test))]
 extern crate std;
 
+// the submodule's sources are its own repository's: rustfmt leaves them alone
 #[cfg(javacard)]
+#[rustfmt::skip]
 #[path = "../../../rjcvm/src/jc/mod.rs"]
 mod jc;
 #[cfg(javacard)]

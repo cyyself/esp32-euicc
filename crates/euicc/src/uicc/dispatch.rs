@@ -330,7 +330,6 @@ impl Euicc {
         card_level(cla, ins) && !to_applet
     }
 
-
     /// An ADF of the profile has this AID (or starts with it).
     fn names_adf(&self, aid: &[u8]) -> bool {
         !self.fs.is_empty() && self.fs.find_adf(aid).is_some()
@@ -579,7 +578,13 @@ mod tests {
         assert!(applet_command_without_data(Cla(0x00), Ins::READ_BINARY));
         assert!(applet_command_without_data(Cla(0x01), Ins::GET_RESPONSE));
         assert!(applet_command_without_data(Cla(0x80), Ins::FETCH));
-        for (cla, ins) in [(0x80, Ins::READ_BINARY), (0x90, Ins::GET_DATA), (0x80, Ins::MANAGE_CHANNEL), (0x00, Ins::FETCH), (0xB0, Ins::STATUS)] {
+        for (cla, ins) in [
+            (0x80, Ins::READ_BINARY),
+            (0x90, Ins::GET_DATA),
+            (0x80, Ins::MANAGE_CHANNEL),
+            (0x00, Ins::FETCH),
+            (0xB0, Ins::STATUS),
+        ] {
             assert!(!applet_command_without_data(Cla(cla), ins), "{cla:02X} {ins:?}");
         }
     }

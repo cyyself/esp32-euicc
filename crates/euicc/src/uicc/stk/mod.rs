@@ -488,8 +488,7 @@ impl Euicc {
     /// when the registrations differ from what the terminal has; one at a
     /// time, once no proactive session is going on.
     fn send_system_commands(&mut self) {
-        if !self.terminal_profile_received() || self.proactive_pending() || self.jc_tk_session() || self.stk_session()
-        {
+        if !self.terminal_profile_received() || self.proactive_pending() || self.jc_tk_session() || self.stk_session() {
             return;
         }
         if core::mem::take(&mut self.stk.remove_menu) && !self.stk_enabled() && self.stk.terminal_profile.has_menus() {
@@ -970,8 +969,7 @@ impl Euicc {
         // profile comes or goes instead (REFRESH).
         if self.profiles.enabled().is_none() && self.cfg.dummy_profile {
             self.dummy_profile_changed();
-        } else if self.terminal_profile_received() && self.stk.terminal_profile.has_menus() && !self.refresh_queued()
-        {
+        } else if self.terminal_profile_received() && self.stk.terminal_profile.has_menus() && !self.refresh_queued() {
             // (the C firmware replaced it at once: its TERMINAL RESPONSE was ignored)
             let busy = self.proactive_pending() || self.jc_tk_session() || self.stk_session();
             if busy && !crate::c_compat() {

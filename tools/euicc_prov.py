@@ -243,7 +243,8 @@ class ConsoleError(RuntimeError):
 
 
 class SerialConsole:
-    """The firmware's UART console.  Opening does not reset the board."""
+    """The firmware's serial console (UART0; the ESP32-C6: its USB port).  Opening does not
+    reset the board (nor does it over USB Serial/JTAG: RTS is never raised while DTR is low)."""
     LOG = re.compile(r'^\s*(\x1b\[[0-9;]*m)?[IWEDV] \(\d+\)')
 
     def __init__(self, port, baud=115200):

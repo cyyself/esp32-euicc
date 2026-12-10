@@ -5,11 +5,14 @@ use core::ptr;
 
 use esp_idf_svc::sys::{self, esp};
 
-/// The base MAC address (eFuse), None if it cannot be read.
+/// The base MAC address (the factory MAC in eFuse), None if it cannot be read.
+/// (Not `esp_efuse_mac_get_default`: on chips with IEEE 802.15.4, such as the
+/// ESP32-C6, that writes the 8-byte EUI-64 form, ff:fe inserted in the middle.)
 pub(crate) fn base_mac() -> Option<[u8; 6]> {
     let mut mac = [0u8; 6];
-    // SAFETY: a 6-byte buffer, as the call writes.
-    esp!(unsafe { sys::esp_efuse_mac_get_default(mac.as_mut_ptr()) }).ok()?;
+    // SAFETY: a 6-byte buffer, as the call writes for the factory MAC (its MAC
+    // table's length for ESP_MAC_EFUSE_FACTORY, on every chip).
+    esp!(unsafe { sys::esp_read_mac(mac.as_mut_ptr(), sys::esp_mac_type_t_ESP_MAC_EFUSE_FACTORY) }).ok()?;
     Some(mac)
 }
 

@@ -1,5 +1,6 @@
-//! ESP32-S3 eUICC firmware: an SGP.22 consumer eUICC with the GSMA SGP.26
-//! test credentials.
+//! ESP32 eUICC firmware (ESP32-S3, ESP32-C6): an SGP.22 consumer eUICC with
+//! the GSMA SGP.26 test credentials.  The sources are shared by the chip
+//! folders (firmware/<chip>: their Cargo.toml, sdkconfig and Rust target).
 //!
 //! Wire the ESP32 to the SIM contacts of a phone / card reader via a SIM
 //! adapter: C7 I/O, C3 CLK, C2 RST, C5 GND (pins in config.rs).  Power the
@@ -17,6 +18,9 @@ mod console;
 mod idf;
 mod iso7816;
 mod platform;
+// the CCID reader needs USB OTG (ESP32-S3): without it, only what the card task
+// knows of the reader
+#[cfg_attr(not(esp_idf_euicc_usb_ccid), path = "usb_ccid_none.rs")]
 mod usb_ccid;
 
 use std::time::Duration;
@@ -99,6 +103,10 @@ fn main() {
     euicc::platform::set_platform(platform);
     log_ram("storage");
 
+    // the system NVS: the RF calibration data
+    if let Err(e) = idf::nvs::init_system() {
+        log::warn!(target: "main", "system NVS: {e}");
+    }
     card::start(card_config(), platform); // the core is created and initialised in the card task
     if let Err(e) = console::start() {
         log::error!(target: "main", "console failed to start ({})", e.code());

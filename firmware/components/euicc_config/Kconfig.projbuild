@@ -1,29 +1,40 @@
 # The build options of the firmware (firmware/src/config.rs reads them).  Every
 # option that has a value is always defined: config.rs reads it as a constant.
-# Set them in firmware/sdkconfig.defaults (CONFIG_EUICC_...=), or with menuconfig
-# on the build directory esp-idf-sys generates.
+# Set them in firmware/sdkconfig.defaults (every chip) or firmware/<chip>/sdkconfig.defaults
+# (CONFIG_EUICC_...=), or with menuconfig on the build directory esp-idf-sys generates.
+# Defaults that differ by chip are marked "if IDF_TARGET_...".
 menu "ESP32 eUICC"
 
+    # ESP32-C6: GPIO18-20 (on the C6, GPIO4/5 are strapping pins, GPIO12/13 its
+    # USB port and GPIO16/17 the console UART0)
     config EUICC_IO_GPIO
         int "SIM I/O (C7) GPIO"
+        default 18 if IDF_TARGET_ESP32C6
         default 4
         help
             Bidirectional data line.  Used as open-drain; the terminal provides
-            the pull-up.  ESP32-S3 I/Os are 3.3 V only: never connect a 5 V
+            the pull-up.  ESP32 I/Os are 3.3 V only: never connect a 5 V
             (class A) terminal directly.
 
     config EUICC_CLK_GPIO
         int "SIM CLK (C3) GPIO"
+        default 19 if IDF_TARGET_ESP32C6
         default 5
 
     config EUICC_RST_GPIO
         int "SIM RST (C2) GPIO"
+        default 20 if IDF_TARGET_ESP32C6
         default 6
 
     config EUICC_UART_NUM
         int "UART used for the SIM I/O line"
         default 1
-        range 1 2
+        range 1 2 if SOC_UART_HP_NUM > 2
+        range 1 1
+        help
+            UART0 is the console.  The ESP32-S3 has UART1 and UART2, the
+            ESP32-C6 and ESP32-C3 only UART1 (the C6's third UART is the
+            low-power one, on fixed pins).
 
     config EUICC_TA1
         hex "ATR TA1 (maximum Fi/Di offered)"
@@ -50,7 +61,13 @@ menu "ESP32 eUICC"
 
     config EUICC_FIXED_CLK_HZ
         int "Fixed CLK frequency in Hz (0 = measure with PCNT)"
-        default 0
+        default 0 if SOC_PCNT_SUPPORTED
+        default 3570000
+        help
+            The UART bit rate follows the terminal's clock (f * D / F).  With 0
+            the clock is measured at each activation with a pulse counter
+            (ESP32-S3, ESP32-C6).  A chip without one (ESP32-C3) needs the
+            terminal's clock here; 3.57 MHz is the usual reader clock.
 
     config EUICC_DEFAULT_SMDP
         string "Initial default SM-DP+ address"
@@ -76,11 +93,14 @@ menu "ESP32 eUICC"
 
     config EUICC_USB_CCID
         bool "USB CCID smart-card reader on the native USB port"
+        depends on SOC_USB_OTG_SUPPORTED
         default y
         help
             The ESP32-S3 enumerates as a CCID reader with the eUICC inserted
             (GPIO19/20).  Use a board whose console is on UART0 (the USB-UART
-            bridge port); the native USB port is taken by the reader.
+            bridge port); the native USB port is taken by the reader.  Needs
+            USB OTG: not on the ESP32-C6 (its USB port is a fixed serial / JTAG
+            device).
 
     config EUICC_USB_VID
         hex "USB vendor ID"
@@ -144,12 +164,15 @@ menu "ESP32 eUICC"
 
     config EUICC_BLE_TX_POWER
         int "Default BLE transmit power (dBm)"
+        default -15 if IDF_TARGET_ESP32C6
         default -24
         range -24 20
         help
             Used unless one is set ("ble txpower" on the console, or the SIM
             Toolkit menu).  The ESP32-S3 levels are -24 to +18 in steps of 3,
-            and +20; other values are rounded down to a level.  The lowest
+            and +20; the ESP32-C6 levels -15 to +18 in steps of 3, and +20.
+            Other values are rounded down to a level (below the lowest: the
+            lowest).  The lowest
             level is enough for a phone next to the card and keeps the card
             from being seen far away.
 

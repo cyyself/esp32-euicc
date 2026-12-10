@@ -267,7 +267,8 @@ impl Nble {
         let mut p = [0u8; CHALLENGE_LEN];
         p.copy_from_slice(proof);
         des_ecb(&self.key, false, &mut p);
-        let counter = |b: &[u8; CHALLENGE_LEN]| u16::from_le_bytes([b[CHALLENGE_COUNTER.start], b[CHALLENGE_COUNTER.end - 1]]);
+        let counter =
+            |b: &[u8; CHALLENGE_LEN]| u16::from_le_bytes([b[CHALLENGE_COUNTER.start], b[CHALLENGE_COUNTER.end - 1]]);
         let (before, after) = (..CHALLENGE_COUNTER.start, CHALLENGE_COUNTER.end..);
         let rest_same = p[before] == challenge[before] && p[after.clone()] == challenge[after];
         if rest_same && counter(&p) == counter(&challenge).wrapping_add(1) {
@@ -566,7 +567,10 @@ mod tests {
         // the card does not answer: 6F00
         assert_eq!(xmit(&mut e, &mut l, &mut c, 6, &hex::decode("00EE000000").unwrap()), [0x6F, 0x00]);
         // oversized request: 6700; bad checksum: 6A80
-        assert_eq!(xmit(&mut e, &mut l, &mut c, 7, &[&hex::decode("80E29100FF").unwrap()[..], &[0; 300]].concat()), [0x67, 0x00]);
+        assert_eq!(
+            xmit(&mut e, &mut l, &mut c, 7, &[&hex::decode("80E29100FF").unwrap()[..], &[0; 300]].concat()),
+            [0x67, 0x00]
+        );
         let mut f = encode(8, &hex::decode("80F2000000").unwrap(), 101);
         let last = f.last_mut().unwrap();
         *last.last_mut().unwrap() ^= 0x55;
