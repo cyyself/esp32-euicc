@@ -1,5 +1,5 @@
-//! ESP32 eUICC firmware (ESP32-S3, ESP32-C6): an SGP.22 consumer eUICC with
-//! the GSMA SGP.26 test credentials.  The sources are shared by the chip
+//! ESP32 eUICC firmware (ESP32-S3, ESP32-C6): an SGP.22 test eUICC with the
+//! GSMA SGP.26 test credentials.  The sources are shared by the chip
 //! folders (firmware/<chip>: their Cargo.toml, sdkconfig and Rust target).
 //!
 //! Wire the ESP32 to the SIM contacts of a phone / card reader via a SIM

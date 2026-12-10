@@ -1,6 +1,6 @@
 # esp32-euicc
 
-Firmware that turns an ESP32-S3 or ESP32-C6 into a **consumer eUICC** (GSMA SGP.22 v2.2.2).
+Firmware that turns an ESP32-S3 or ESP32-C6 into a **test eUICC** (GSMA SGP.22 v2.2.2).
 Wire it to the SIM contacts of a phone, modem or card reader and it behaves like
 an eSIM: an LPA ([lpac], a phone's LPA, [NekokoLPA2], …) downloads profiles from
 an SM-DP+ and enables, disables and deletes them, and the enabled profile works
