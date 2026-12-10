@@ -12,9 +12,9 @@ use core::ptr;
 
 use esp_idf_svc::sys::{self, esp, EspError};
 
-/// Initialise the system NVS partition ("nvs": the RF calibration data).  Unlike the
-/// card's partition it holds nothing that cannot be made again, so one NVS cannot
-/// use (no free pages, a newer NVS version) is erased.
+/// Initialise the system NVS partition ("nvs": the RF calibration data, Wi-Fi's and
+/// the trace's settings).  Unlike the card's partition it holds nothing that cannot
+/// be made again, so one NVS cannot use (no free pages, a newer NVS version) is erased.
 pub(crate) fn init_system() -> Result<(), EspError> {
     // SAFETY: no arguments; the default partition of the partition table.
     unsafe {

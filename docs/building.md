@@ -40,23 +40,44 @@ cargo build --release    # options: CONFIG_EUICC_... in the sdkconfig.defaults f
 * **C library:** `sdkconfig.defaults` keeps newlib (`CONFIG_LIBC_NEWLIB`): ESP-IDF 6
   defaults to picolibc, whose constants the `libc` crate in the Rust toolchain's std
   does not have.
-* **Partition table:** the root `partitions.csv` (factory app 1984 KB at 0x10000,
-  the "euicc" NVS partition 1 MB at 0x200000), the same on every chip. ESP-IDF needs
-  its absolute path, so env.sh writes it into an sdkconfig fragment
-  (`firmware/target/sdkconfig.partitions`) that every chip folder reads.
+* **Partition table:** two layouts of 4 MB, the same on every chip, chosen by
+  `CONFIG_EUICC_LAYOUT_*`: `partitions-large-app.csv`, the default (factory app
+  2944 KB at 0x10000, the "euicc" NVS partition 1 MB at 0x300000; the Wi-Fi trace
+  needs it), and the standard `partitions.csv` (app 1984 KB, "euicc" at 0x200000) of
+  the boards flashed before. The firmware finds its partitions by name, so only the
+  table differs: `firmware/mkimage.sh` writes the build's (and refuses an app larger
+  than its slot), and `tools/flash_euicc.py --keep-data` moves the card data of a
+  board that changes layout. ESP-IDF's own table build uses `partitions.csv` (env.sh
+  writes its absolute path into `firmware/target/sdkconfig.partitions`); the board
+  never gets that one.
 
 ## Build options
 
 The build options are the Kconfig menu "ESP32 eUICC"
 (`firmware/components/euicc_config/Kconfig.projbuild`): SIM pins and UART, ATR TA1
 and voltage class, USB CCID and its IDs, BLE and its default protocol and power,
-the SIM Toolkit menu, the dummy profile, the default SM-DP+ and root SM-DS addresses, ARA-M hashes, the self test at boot, and
+the SIM Toolkit menu (and its "Debug"), the dummy profile, the default SM-DP+ and root SM-DS addresses, ARA-M hashes, the self test at boot,
+the flash layout and the APDU trace over Wi-Fi ([trace.md](trace.md)), and
 `CONFIG_EUICC_PIN_COUNTER_FIRST` (off by default: when on, a PIN / PUK attempt is
 written to flash before the value is compared and restored when it matches, so a
 power cut can never give a wrong attempt back; one flash write per VERIFY).  Set them in
 `firmware/sdkconfig.defaults` (every chip) or `firmware/<chip>/sdkconfig.defaults`,
 e.g. `CONFIG_EUICC_CLASS_IND=0x06`, and rebuild; defaults that differ by chip (the
-pins, BLE power) are marked in the Kconfig file.  `firmware/src/config.rs` reads
+pins, BLE power) are marked in the Kconfig file.
+
+Or use ESP-IDF's menuconfig (a text UI like the Linux kernel's), after a build of
+the chip folder:
+
+```sh
+cd firmware/esp32c6 && . ../env.sh
+cargo build --release
+../menuconfig.sh                 # Component config -> ESP32 eUICC; every ESP-IDF option too
+cargo build --release && ../mkimage.sh
+```
+
+esp-idf-sys makes its `sdkconfig` afresh from the `sdkconfig.defaults` files each
+time it configures ESP-IDF, so `menuconfig.sh` writes the options you change into
+`firmware/<chip>/sdkconfig.defaults` (where you can see and commit them).  `firmware/src/config.rs` reads
 them (esp-idf-sys passes values as `CONFIG_EUICC_*` constants, booleans as
 `esp_idf_euicc_*` cfgs, declared in `firmware/build.rs`).  The `qemu` Cargo feature
 switches USB and BLE off for QEMU.
@@ -87,6 +108,9 @@ it sets a **random BLE password**. The values are printed and saved in
 * **Updating** a board's firmware: flash only the app, `esptool.py write_flash 0x10000
   firmware/esp32s3/target/xtensa-esp32s3-espidf/release/esp32-euicc-fw.bin` (ESP32-C6:
   `firmware/esp32c6/target/riscv32imac-esp-espidf/release/esp32-euicc-fw.bin`; nothing erased).
+  A board flashed with the standard layout keeps it: there an app of more than
+  1984 KB (a Wi-Fi build) would overwrite the card data at 0x200000, so move the
+  board to the large-app layout once with `tools/flash_euicc.py --keep-data`.
   The stored data keeps its format, also from the C firmware (branch `legacy-c`):
   the identity, profiles, applets, BLE and menu settings stay (the toolkit
   registry and applet access domains excepted, see [features.md](features.md#not-implemented)).
@@ -148,12 +172,15 @@ any setting (`CONFIG_SPIRAM_IGNORE_NOTFOUND`).
 
 ## The console
 
-The console (UART0 at 115200 baud; on the ESP32-C6 its USB port) accepts:
+The console (UART0 at 115200 baud; on the ESP32-C6 its USB port) echoes what is
+typed (backspace and Ctrl-C work; `echo off` until the next restart), and `help`
+lists the commands. It accepts:
 * `status` (profiles, CLK, internal RAM and PSRAM), `eid`, `selftest`,
   `factory-reset`, `log <0-3>` and `aram [<sha1,...>|-]`;
 * `id`, `prov ...` and `ble ...` (see [provisioning.md](provisioning.md));
 * `apdu <hex>` / `cardreset` / `flush` for scripted APDU access while no
-  terminal is connected.
+  terminal is connected;
+* `trace ...` and `wifi ...`: the APDU trace for Wireshark ([trace.md](trace.md)).
 
 The console is on UART0: use the board's USB-UART port for flashing and the
 console (e.g. `python -m serial.tools.miniterm /dev/ttyUSB0 115200`). On the

@@ -1,3 +1,6 @@
+# The standard layout (CONFIG_EUICC_LAYOUT_STANDARD), of the boards flashed before the
+# large-app layout (partitions-large-app.csv) became the default; ESP-IDF's own
+# partition table build reads this file (firmware/env.sh), the board gets mkimage.sh's.
 # Name,   Type, SubType, Offset,   Size
 nvs,      data, nvs,     0x9000,   0x6000,
 phy_init, data, phy,     0xf000,   0x1000,

@@ -1,7 +1,7 @@
 # The build options of the firmware (firmware/src/config.rs reads them).  Every
 # option that has a value is always defined: config.rs reads it as a constant.
 # Set them in firmware/sdkconfig.defaults (every chip) or firmware/<chip>/sdkconfig.defaults
-# (CONFIG_EUICC_...=), or with menuconfig on the build directory esp-idf-sys generates.
+# (CONFIG_EUICC_...=), or with firmware/menuconfig.sh <chip> (it writes the changes there).
 # Defaults that differ by chip are marked "if IDF_TARGET_...".
 menu "ESP32 eUICC"
 
@@ -176,6 +176,39 @@ menu "ESP32 eUICC"
             level is enough for a phone next to the card and keeps the card
             from being seen far away.
 
+    choice EUICC_LAYOUT
+        prompt "Flash layout"
+        default EUICC_LAYOUT_LARGE_APP
+        help
+            The partition table firmware/mkimage.sh and tools/flash_euicc.py
+            give the board (4 MB of flash in both; the firmware finds its
+            partitions by name, so only the table differs).  A board that
+            changes layout keeps its card data: flash_euicc.py --keep-data
+            moves it.  The standard layout is the one of boards flashed
+            before the large-app layout became the default: on such a board,
+            an app flashed alone (at 0x10000) must fit 1984 KB, or it
+            overwrites the card data.
+
+        config EUICC_LAYOUT_LARGE_APP
+            bool "Large app: app 2944 KB, card data at 0x300000 (partitions-large-app.csv)"
+        config EUICC_LAYOUT_STANDARD
+            bool "Standard: app 1984 KB, card data at 0x200000 (partitions.csv)"
+    endchoice
+
+    config EUICC_WIFI_TRACE
+        bool "APDU trace over Wi-Fi (Wireshark)"
+        depends on SOC_WIFI_SUPPORTED && EUICC_LAYOUT_LARGE_APP
+        default n
+        help
+            Trace what the terminal exchanges with the card on the SIM contacts
+            (ATR, PPS, each command with its data and status word) to a TCP
+            client over Wi-Fi, as a pcapng stream of GSMTAP SIM records that
+            Wireshark decodes (nc <board> 4729 | wireshark -k -i -), or as
+            GSMTAP datagrams to a PC.  Wi-Fi and the trace are set on the
+            serial console ("wifi ...", "trace ...") or in the SIM Toolkit
+            menu (EUICC_STK_DEBUG_MENU); Wi-Fi is turned on and off on its own.
+            Wi-Fi makes the app about 2.2 MB: it needs the large-app layout.
+
     config EUICC_STK_MENU
         bool "SIM Toolkit menu for the phone"
         default y
@@ -184,6 +217,20 @@ menu "ESP32 eUICC"
             phone that uses the card through its SIM contacts): switch the
             enabled profile, and with BLE management turn Bluetooth on/off,
             show its name and password, or set a new password.
+
+    config EUICC_STK_DEBUG_MENU
+        bool "SIM Toolkit menu: Debug"
+        depends on EUICC_STK_MENU
+        default n
+        help
+            A "Debug" item in the SIM Toolkit menu: "Trace" (the APDU trace's
+            state, the USB trace and, with EUICC_WIFI_TRACE, the TCP trace on
+            and off, the UDP address) and with EUICC_WIFI_TRACE "Wi-Fi" (on
+            and off, a network chosen from a scan or entered on the phone;
+            docs/trace.md).  Anyone holding the phone can then
+            send what the card exchanges, PINs and authentication data
+            included, to a network of their choice: leave it off in a card
+            you give to someone else.
 
     config EUICC_DUMMY_PROFILE
         bool "Dummy profile while no profile is enabled"

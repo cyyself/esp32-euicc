@@ -1,0 +1,8 @@
+# The "large app" layout, the default (CONFIG_EUICC_LAYOUT_LARGE_APP: room for
+# Wi-Fi, see firmware/components/euicc_config): the app slot grows into the 1 MB
+# partitions.csv leaves unused, and the card data ("euicc") moves to the end of the 4 MB.
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x6000,
+phy_init, data, phy,     0xf000,   0x1000,
+factory,  app,  factory, 0x10000,  0x2F0000,
+euicc,    data, nvs,     0x300000, 0x100000,

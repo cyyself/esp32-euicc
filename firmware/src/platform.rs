@@ -7,7 +7,9 @@ use core::sync::atomic::{AtomicU8, Ordering};
 
 use esp_idf_svc::log::EspLogger;
 use esp_idf_svc::sys::{self, EspError};
-use euicc::platform::{DeviceId, Level, Platform, RandomError, StorageError};
+use euicc::platform::{DeviceId, Level, Platform, RandomError, StorageError, TraceChange, TraceState};
+#[cfg(esp_idf_euicc_wifi_trace)]
+use euicc::platform::{WifiChange, WifiNetwork, WifiState};
 
 use crate::idf::nvs::{Key, Namespace};
 use crate::idf::{chip, rtos};
@@ -144,6 +146,30 @@ impl Platform for EspPlatform {
 
     fn yield_now(&self) {
         rtos::delay_ticks(1); // sleep one tick
+    }
+
+    // the SIM Toolkit menu's "Debug" (CONFIG_EUICC_STK_DEBUG_MENU)
+    fn trace_state(&self) -> Option<TraceState> {
+        Some(crate::trace::state())
+    }
+
+    fn trace_change(&self, change: TraceChange<'_>) -> Result<(), String> {
+        crate::trace::change(change)
+    }
+
+    #[cfg(esp_idf_euicc_wifi_trace)]
+    fn wifi_state(&self) -> Option<WifiState> {
+        Some(crate::wifi_trace::state())
+    }
+
+    #[cfg(esp_idf_euicc_wifi_trace)]
+    fn wifi_change(&self, change: WifiChange<'_>) -> Result<(), String> {
+        crate::wifi_trace::change(change)
+    }
+
+    #[cfg(esp_idf_euicc_wifi_trace)]
+    fn wifi_scan(&self) -> Result<Vec<WifiNetwork>, String> {
+        crate::wifi_trace::scan()
     }
 }
 

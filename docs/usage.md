@@ -244,6 +244,20 @@ ESP32 eUICC
                        choosing one turns it on (at the end of the list, at
                        most 4) or off (at least one stays); a protocol without
                        a password is turned on with a warning
+  Debug                only with CONFIG_EUICC_STK_DEBUG_MENU (trace.md)
+    Trace              the APDU trace
+      Show trace status  the sinks and the counts
+      Turn USB trace on / off
+      Turn TCP trace on / off    (Wi-Fi builds, as the item below)
+      UDP trace: off   GET INPUT: the PC's address, "<ip>[:<port>]"; nothing: off
+      Turn all traces off
+    Wi-Fi              (Wi-Fi builds) title "Wi-Fi: on" or "Wi-Fi: off"
+      Show Wi-Fi status  on/off, the network, the board's address
+      Turn Wi-Fi on / off
+      Search networks  a scan (a few seconds), then the networks, the strongest
+                       first; choosing one joins it (its password: GET INPUT)
+      Enter a network  GET INPUT: its name, then its password (nothing: open)
+      Forget <network>
 ```
 
 * **Profile switches** work like an LPA's enable (or disable) with refreshFlag:
@@ -257,6 +271,12 @@ ESP32 eUICC
   higher level if the phone or computer is further off. The build default is
   `CONFIG_EUICC_BLE_TX_POWER`. A change applies to advertising and to an
   open connection at once.
+* **Debug** is off by default (`CONFIG_EUICC_STK_DEBUG_MENU`): whoever holds
+  the phone could send the card's traffic, PINs and authentication data
+  included, to a network of their choice. It sets what the console's `trace` and
+  `wifi` set ([trace.md](trace.md)); the items that take text need a phone with
+  GET INPUT. While the Wi-Fi scan runs the phone waits (the card sends NULL
+  procedure bytes).
 * **Bluetooth off** stops advertising and drops a connected client. It is stored,
   so it lasts across restarts. `ble on` on the console, or the menu, turns it on
   again.

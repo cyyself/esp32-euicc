@@ -317,8 +317,11 @@ python3 host/tests/rsp_e2e.py host/euicc_shell.py host/testdata \
 ```
 
 A restart in the suite is a reset through RTS (as esptool's), and a power loss
-(`--reset-at-eof`: the end of the pipe's input) resets the board at once. Use the
-console port: the S3's USB-UART port, the C6's own USB port. The console log goes to
+(`--reset-at-eof`: the end of the pipe's input) resets the board at once. Against
+QEMU or a board the suite ends with the APDU trace on the console ("trace usb on":
+the `T:` lines of the console's own reset and APDUs, and, with `tshark` installed,
+Wireshark's decoding of them through `tools/trace_pcap.py`). Use the console
+port: the S3's USB-UART port, the C6's own USB port. The console log goes to
 `$EUICC_QEMU_LOG` if set.
 
 ## Regenerating generated sources

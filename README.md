@@ -58,7 +58,9 @@ cd ../.. && tools/flash_euicc.py -p /dev/ttyUSB0   # (--chip esp32c6) erases the
 ```
 
 `flash_euicc.py --sgp26` keeps the SGP.26 test identity instead. To update the
-firmware later without touching the card's data, flash only the app at 0x10000.
+firmware later without touching the card's data, flash only the app at 0x10000
+(a board flashed with the older standard layout: see
+[building.md](docs/building.md#flashing-a-board) first).
 On the serial console (UART0 at 115200 baud; on the ESP32-C6 its USB port), `selftest` checks the core and
 `status` shows the profiles.
 
@@ -85,6 +87,7 @@ password.
 | [provisioning.md](docs/provisioning.md) | the eUICC identity (your own PKI, several CIs), Bluetooth names and passwords |
 | [usage.md](docs/usage.md) | card readers, USB, Bluetooth, a test SM-DP+, a profile for your own network, phones, the SIM Toolkit menu |
 | [testing.md](docs/testing.md) | host tests, QEMU, interoperability with osmo-smdpp and lpac, verified results |
+| [trace.md](docs/trace.md) | tracing the APDUs of a phone (or a reader, BLE, USB) with Wireshark, over USB or Wi-Fi |
 | [javacard.md](docs/javacard.md) | the Java Card runtime in the card: applets in profiles, RAM over OTA |
 | [development.md](docs/development.md) | code layout and conventions |
 

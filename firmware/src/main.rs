@@ -18,10 +18,13 @@ mod console;
 mod idf;
 mod iso7816;
 mod platform;
+mod trace;
 // the CCID reader needs USB OTG (ESP32-S3): without it, only what the card task
 // knows of the reader
 #[cfg_attr(not(esp_idf_euicc_usb_ccid), path = "usb_ccid_none.rs")]
 mod usb_ccid;
+#[cfg(esp_idf_euicc_wifi_trace)]
+mod wifi_trace;
 
 use std::time::Duration;
 
@@ -63,11 +66,14 @@ fn ble_address_suffix() -> String {
 
 /// The core's configuration from the build options.
 fn card_config() -> euicc::Config {
-    let stk_menu = match (config::STK_MENU, config::BLE) {
+    let mut stk_menu = match (config::STK_MENU, config::BLE) {
         (false, _) => StkMenu::NONE,
         (true, false) => StkMenu::PROFILES,
         (true, true) => StkMenu::PROFILES | StkMenu::BLE,
     };
+    if config::STK_DEBUG_MENU {
+        stk_menu = stk_menu | StkMenu::DEBUG; // (the option needs the menu)
+    }
     let mut cfg = euicc::Config {
         ta1: config::TA1,
         class_indicator: config::CLASS_INDICATOR,
@@ -103,11 +109,16 @@ fn main() {
     euicc::platform::set_platform(platform);
     log_ram("storage");
 
-    // the system NVS: the RF calibration data
+    // the system NVS: the RF calibration data, Wi-Fi's and the trace's settings
     if let Err(e) = idf::nvs::init_system() {
         log::warn!(target: "main", "system NVS: {e}");
     }
     card::start(card_config(), platform); // the core is created and initialised in the card task
+    if let Err(e) = trace::start() {
+        log::warn!(target: "main", "trace: {e}");
+    }
+    #[cfg(esp_idf_euicc_wifi_trace)]
+    wifi_trace::start();
     if let Err(e) = console::start() {
         log::error!(target: "main", "console failed to start ({})", e.code());
     }

@@ -91,8 +91,11 @@ impl StkMenu {
     pub const PROFILES: StkMenu = StkMenu(0x01);
     /// "Bluetooth": the BLE settings.
     pub const BLE: StkMenu = StkMenu(0x02);
+    /// "Debug": the platform's APDU trace and Wi-Fi ([`platform::Platform::trace_state`],
+    /// [`platform::Platform::wifi_state`]), if it has them.
+    pub const DEBUG: StkMenu = StkMenu(0x04);
 
-    /// The menu of these bits (`PROFILES` 0x01, `BLE` 0x02).
+    /// The menu of these bits (`PROFILES` 0x01, `BLE` 0x02, `DEBUG` 0x04).
     pub const fn from_bits(bits: u8) -> StkMenu {
         StkMenu(bits)
     }

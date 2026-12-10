@@ -37,18 +37,29 @@ fn text_helpers() {
     assert_eq!(text_string("é".as_bytes(), true), [0x08, 0x00, 0xE9]);
     assert_eq!(until_nul(b"ab\0c"), b"ab");
     // GET INPUT answers
-    assert_eq!(decode_text(b"\x04abc", 33).as_deref(), Some("abc"));
-    assert_eq!(decode_text(b"\x04\x00\x02\x11\x1b\x14", 33).as_deref(), Some("@$_^"));
-    assert_eq!(decode_text(b"\x04a b", 33), None);
-    assert_eq!(decode_text(b"\x04\x1b", 33), None);
-    assert_eq!(decode_text(b"\x08\x00a\x00b", 33).as_deref(), Some("ab"));
-    assert_eq!(decode_text(b"\x08\x00a\x00", 33), None);
-    assert_eq!(decode_text(b"", 33), None);
-    assert_eq!(decode_text(b"\x04abc", 2), None); // longer than allowed
-    assert_eq!(decode_text(b"\x04ab", 2).as_deref(), Some("ab"));
+    assert_eq!(decode_text(b"\x04abc", 33, false).as_deref(), Some("abc"));
+    assert_eq!(decode_text(b"\x04\x00\x02\x11\x1b\x14", 33, false).as_deref(), Some("@$_^"));
+    assert_eq!(decode_text(b"\x04a b", 33, false), None);
+    assert_eq!(decode_text(b"\x04\x1b", 33, false), None);
+    assert_eq!(decode_text(b"\x08\x00a\x00b", 33, false).as_deref(), Some("ab"));
+    assert_eq!(decode_text(b"\x08\x00a\x00", 33, false), None);
+    assert_eq!(decode_text(b"", 33, false), None);
+    assert_eq!(decode_text(b"\x04abc", 2, false), None); // longer than allowed
+    assert_eq!(decode_text(b"\x04ab", 2, false).as_deref(), Some("ab"));
+    // with spaces (a Wi-Fi network's name and password); control characters never
+    assert_eq!(decode_text(b"\x04a b", 33, true).as_deref(), Some("a b"));
+    assert_eq!(decode_text(b"\x08\x00a\x00 ", 33, true).as_deref(), Some("a "));
+    assert_eq!(decode_text(b"\x08\x00a\x00 ", 33, false), None);
+    assert_eq!(decode_text(b"\x04a\nb", 33, true), None);
+    assert_eq!(decode_text(b"\x08\x00\x0a", 33, true), None);
+    // a GET INPUT answer: nothing entered (a null text string), or a text
+    assert_eq!(input_text(Some(b""), 21, false).as_deref(), Some(""));
+    assert_eq!(input_text(Some(b"\x04"), 21, false).as_deref(), Some(""));
+    assert_eq!(input_text(Some(b"\x041.2.3.4"), 21, false).as_deref(), Some("1.2.3.4"));
+    assert_eq!(input_text(None, 21, false), None);
     // 8 septets packed into 7 bytes: "abcdefg" and the CR padding; "abcdef@" (a real '@')
-    assert_eq!(decode_text(&[0x00, 0x61, 0xF1, 0x98, 0x5C, 0x36, 0x9F, 0x1B], 33).as_deref(), Some("abcdefg"));
-    assert_eq!(decode_text(&[0x00, 0x61, 0xF1, 0x98, 0x5C, 0x36, 0x03, 0x1A], 33).as_deref(), Some("abcdef@"));
+    assert_eq!(decode_text(&[0x00, 0x61, 0xF1, 0x98, 0x5C, 0x36, 0x9F, 0x1B], 33, false).as_deref(), Some("abcdefg"));
+    assert_eq!(decode_text(&[0x00, 0x61, 0xF1, 0x98, 0x5C, 0x36, 0x03, 0x1A], 33, false).as_deref(), Some("abcdef@"));
     assert_eq!(format!("{}", Dbm(-12)), "-12 dBm");
     assert_eq!(format!("{}", Dbm(0)), "0 dBm");
     assert_eq!(format!("{}", Dbm(9)), "+9 dBm");
@@ -100,6 +111,9 @@ fn commands() {
     assert_ne!(tag(&[0x9F, 0x0B, 0x00]), Tag::SMS_TPDU);
     assert_eq!(MainMenu::from_id(3), Some(MainMenu::Toolkit));
     assert_eq!(BluetoothMenu::from_id(7), None);
+    assert_eq!(MainMenu::from_id(4), Some(MainMenu::Debug));
+    assert_eq!((TraceMenu::from_id(5), TraceMenu::from_id(6)), (Some(TraceMenu::Off), None));
+    assert_eq!((WifiMenu::from_id(5), WifiMenu::from_id(6)), (Some(WifiMenu::Forget), None));
 }
 
 #[test]
@@ -244,5 +258,136 @@ fn ble_settings_not_stored() {
         }
     }
     assert_eq!(e.blecfg.settings(), &before);
+    erase_all();
+}
+
+/// "Debug" (StkMenu::DEBUG): only on a platform with an APDU trace or Wi-Fi; the
+/// trace's toggles and UDP address, Wi-Fi on/off, a network chosen from a scan (open,
+/// or with its password) or entered, and forgotten
+#[test]
+fn debug_menu() {
+    use crate::platform::testing::{trace, wifi, with_trace, with_wifi};
+    use crate::platform::{TraceState, WifiNetwork, WifiState};
+    use crate::uicc::ota::tests::{boot, erase_all, locks};
+    let _l = locks();
+    erase_all();
+    let x = |e: &mut Euicc, c: &str| e.process_command(&hex::decode(c).unwrap(), 300);
+    let details = |command: &[u8]| {
+        let at = if command[1] == 0x81 { 3 } else { 2 };
+        hex::encode(&command[at..at + 5])
+    };
+    // the command holds `text`, in the GSM alphabet or in UCS-2
+    let has = |command: &[u8], text: &str| {
+        let ucs2: Vec<u8> = text.bytes().flat_map(|c| [0, c]).collect();
+        hex::encode(command).contains(&hex::encode(text)) || hex::encode(command).contains(&hex::encode(ucs2))
+    };
+    // the TERMINAL RESPONSE to `command` (with a text string `text`, hex: GET INPUT),
+    // then the card's next command (empty: none)
+    let answer = |e: &mut Euicc, command: &[u8], text: Option<&str>| {
+        let t = text.map(|t| format!("8D{:02X}{t}", t.len() / 2)).unwrap_or_default();
+        let body = format!("{}82028281830100{t}", details(command));
+        let r = x(e, &format!("80140000{:02X}{body}", body.len() / 2));
+        if r.sw.sw1() == 0x91 {
+            x(e, "8012000000").data
+        } else {
+            Vec::new()
+        }
+    };
+    let text = |t: &str| format!("04{}", hex::encode(t)); // 8-bit default alphabet
+                                                          // a terminal (with GET INPUT) starts: the main menu
+    let main_menu = |e: &mut Euicc| {
+        e.card_reset();
+        x(e, "801000000AFFFFFFFF7F9F00DFFF00");
+        let menu = x(e, "8012000000").data;
+        answer(e, &menu, None);
+        menu
+    };
+    // without a trace or Wi-Fi on the platform no "Debug", nor with them but without StkMenu::DEBUG
+    let mut e = boot(crate::StkMenu::PROFILES | crate::StkMenu::DEBUG, false);
+    assert!(!has(&main_menu(&mut e), "Debug"));
+    let _t = with_trace(TraceState::default());
+    let found = alloc::vec![
+        WifiNetwork { ssid: "Home".into(), rssi: -50, open: false },
+        WifiNetwork { ssid: "Cafe".into(), rssi: -70, open: true },
+    ];
+    let _w = with_wifi(WifiState { link: "off".into(), ..Default::default() }, found);
+    let mut e = boot(crate::StkMenu::PROFILES, false);
+    assert!(!has(&main_menu(&mut e), "Debug"));
+    let mut e = boot(crate::StkMenu::PROFILES | crate::StkMenu::DEBUG, false);
+    assert!(has(&main_menu(&mut e), "Debug"));
+    // "Debug", then the items of `path` chosen in the menus that follow: the card's next command
+    let open = |e: &mut Euicc, path: &[u8]| {
+        assert_eq!(x(e, "80C2000009D30782020181900104").sw.sw1(), 0x91, "the debug menu");
+        let mut command = x(e, "8012000000").data;
+        assert!(has(&command, "Trace") && has(&command, "Wi-Fi"), "{}", hex::encode(&command));
+        for &item in path {
+            let r = x(e, &format!("801400000F{}820282818301009001{item:02X}", details(&command)));
+            assert_eq!(r.sw.sw1(), 0x91, "item {item}");
+            command = x(e, "8012000000").data;
+        }
+        command
+    };
+    // the trace: USB on, TCP on (Wi-Fi is off), the UDP address
+    let shown = open(&mut e, &[1, 2]);
+    assert!(has(&shown, "USB trace: on") && trace().unwrap().usb, "{}", hex::encode(&shown));
+    answer(&mut e, &shown, None);
+    let shown = open(&mut e, &[1, 3]);
+    assert!(has(&shown, "TCP trace: on") && has(&shown, "(Wi-Fi is off)") && trace().unwrap().tcp);
+    answer(&mut e, &shown, None);
+    let input = open(&mut e, &[1, 4]);
+    assert!(has(&input, "Send the trace to"));
+    let shown = answer(&mut e, &input, Some(&text("192.168.1.10")));
+    assert!(has(&shown, "UDP trace: 192.168.1.10"), "{}", hex::encode(&shown));
+    answer(&mut e, &shown, None);
+    let input = open(&mut e, &[1, 4]);
+    let shown = answer(&mut e, &input, Some(&text("nowhere")));
+    assert!(has(&shown, "Not changed: 'nowhere'"), "{}", hex::encode(&shown));
+    assert_eq!(trace().unwrap().udp.as_deref(), Some("192.168.1.10"));
+    answer(&mut e, &shown, None);
+    let input = open(&mut e, &[1, 4]);
+    let shown = answer(&mut e, &input, Some("")); // a null text string: nothing entered
+    assert!(has(&shown, "UDP trace: off") && trace().unwrap().udp.is_none());
+    answer(&mut e, &shown, None);
+    let shown = open(&mut e, &[1, 5]); // all off
+    let s = trace().unwrap();
+    assert!(!s.usb && !s.tcp && s.udp.is_none() && has(&shown, "USB trace: off"));
+    answer(&mut e, &shown, None);
+    // Wi-Fi on; a scan: the open network is joined at once, the other one asks for its password
+    let shown = open(&mut e, &[2, 2]);
+    assert!(has(&shown, "Wi-Fi: on") && wifi().unwrap().on);
+    answer(&mut e, &shown, None);
+    let networks = open(&mut e, &[2, 3]);
+    assert!(has(&networks, "Home -50 dBm") && has(&networks, "Cafe -70 dBm open"), "{}", hex::encode(&networks));
+    let r = x(&mut e, &format!("801400000F{}820282818301009001{:02X}", details(&networks), 2));
+    assert_eq!(r.sw.sw1(), 0x91);
+    let shown = x(&mut e, "8012000000").data;
+    assert!(has(&shown, "Network set") && has(&shown, "Network: Cafe"), "{}", hex::encode(&shown));
+    answer(&mut e, &shown, None);
+    let networks = open(&mut e, &[2, 3]);
+    x(&mut e, &format!("801400000F{}820282818301009001{:02X}", details(&networks), 1));
+    let input = x(&mut e, "8012000000").data;
+    assert!(has(&input, "Wi-Fi password"), "{}", hex::encode(&input));
+    let shown = answer(&mut e, &input, Some(&text("short")));
+    assert!(has(&shown, "8 to 63 characters") && wifi().unwrap().network.as_deref() == Some("Cafe"));
+    answer(&mut e, &shown, None);
+    let networks = open(&mut e, &[2, 3]);
+    x(&mut e, &format!("801400000F{}820282818301009001{:02X}", details(&networks), 1));
+    let input = x(&mut e, "8012000000").data;
+    let shown = answer(&mut e, &input, Some(&text("secret 123")));
+    assert!(has(&shown, "Network: Home"), "{}", hex::encode(&shown));
+    answer(&mut e, &shown, None);
+    // a network entered (an open one: no password), then forgotten; Wi-Fi off
+    let input = open(&mut e, &[2, 4]);
+    let input = answer(&mut e, &input, Some(&text("My Net")));
+    assert!(has(&input, "Wi-Fi password"), "{}", hex::encode(&input));
+    let shown = answer(&mut e, &input, Some(""));
+    assert!(has(&shown, "Network: My Net") && wifi().unwrap().network.as_deref() == Some("My Net"));
+    answer(&mut e, &shown, None);
+    let shown = open(&mut e, &[2, 5]);
+    assert!(has(&shown, "Network: none") && wifi().unwrap().network.is_none());
+    answer(&mut e, &shown, None);
+    let shown = open(&mut e, &[2, 2]);
+    assert!(has(&shown, "Wi-Fi: off") && !wifi().unwrap().on);
+    answer(&mut e, &shown, None);
     erase_all();
 }

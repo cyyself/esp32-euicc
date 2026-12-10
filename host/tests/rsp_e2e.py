@@ -259,6 +259,7 @@ class QemuCard(Card):
     def __init__(self, flash, efuse):
         self.channel = 0
         self.apdus = 0
+        self.traced = []   # the trace's T: lines seen ("trace usb on")
         machine, binary, extra = qemu_chip(flash)
         args = [binary, '-M', machine] + extra + [
                 '-drive', 'file=%s,if=mtd,format=raw' % flash,
@@ -306,6 +307,7 @@ class QemuCard(Card):
         self.p.stdin.write(line.encode() + b'\n')
         self.p.stdin.flush()
         out = []
+        echo = line.strip()   # the console echoes the line first
         while True:
             l = self.p.stdout.readline()
             if not l:
@@ -313,6 +315,12 @@ class QemuCard(Card):
             self.log.write(l)
             t = l.decode('utf-8', 'replace').strip()
             if not t or self.LOG_LINE.match(t):
+                continue
+            if t.startswith('T:'):
+                self.traced.append(t)
+                continue
+            if echo is not None and t == echo:
+                echo = None
                 continue
             if t == 'OK':
                 return out
@@ -340,6 +348,9 @@ class QemuCard(Card):
                     or b'stack overflow' in l or b'panicked at' in l):
                 raise RuntimeError('firmware crashed: %r' % l)
             l = l.strip()
+            if l.startswith(b'T:'):
+                self.traced.append(l.decode())
+                continue
             if l.startswith(b'R:'):
                 r = l[2:].decode()
                 if r == 'BUSY':
@@ -380,6 +391,7 @@ class BoardCard(QemuCard):
     def __init__(self, command, log):
         self.channel = 0
         self.apdus = 0
+        self.traced = []
         self.p = subprocess.Popen(command, shell=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   preexec_fn=_die_with_parent)
         self.log = open(log, 'ab')   # all console output
@@ -2964,6 +2976,59 @@ def es10_result(card, req):
     return find(parse(r)[1], 0x80)[0]
 
 
+def trace_tests(card):
+    """the APDU trace on the console ("trace usb on"): the T: lines of the console's own
+    card reset and APDUs (source 3), in order, and what Wireshark makes of them"""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'tools'))
+    import trace_pcap
+    out = card.console('trace usb on')
+    assert any(l.startswith('trace: usb on') for l in out), out
+    card.traced = []
+    atr = card.reset()
+    select = '00A4040410A0000005591010FFFFFFFF8900000100'
+    r_select = card.cmd(select)
+    get_eid = '80E2910006BF3E035C015A00'
+    r_eid = card.cmd(get_eid)
+    while r_eid.startswith('61'):
+        get_response = '00C00000' + r_eid[2:4]
+        r_eid = card.cmd(get_response)
+    # again without Le, as a phone sends it over T=0: the pcapng adds the Le Wireshark wants
+    r_eid = card.cmd(get_eid[:-2])
+    while r_eid.startswith('61'):
+        r_eid = card.cmd('00C00000' + r_eid[2:4])
+    time.sleep(1)  # the trace task writes after the answers
+    card.console('trace')
+    out = card.console('trace usb off')
+    assert any(l.startswith('trace: usb off') for l in out), out
+    recs = [trace_pcap.parse(l) for l in card.traced]
+    assert all(recs), card.traced
+    assert [r[0] for r in recs] == list(range(recs[0][0], recs[0][0] + len(recs))), 'sequence gap: %s' % card.traced
+    assert all(r[2] == 3 for r in recs), 'source'
+    assert recs[0][3] == 1 and recs[0][5] == atr and recs[0][6] == 0, 'ATR record (from the card)'
+    assert recs[1][3] == 0 and recs[1][5] == bytes.fromhex(select + r_select), 'SELECT record'
+    assert recs[1][6] == len(bytes.fromhex(select)), 'SELECT record: the command to the card, the SW from it'
+    assert recs[2][5].startswith(bytes.fromhex(get_eid)), 'GET EID record'
+    decoded = ''
+    if shutil.which('tshark'):
+        pcap = os.path.join(tempfile.mkdtemp(prefix='trace_'), 'trace.pcapng')
+        with open(pcap, 'wb') as f:
+            conv = trace_pcap.Converter(f)
+            for r in recs:
+                conv.record(r)
+        decoded = subprocess.run(['tshark', '-r', pcap], capture_output=True, text=True).stdout
+        assert 'ATR' in decoded and 'SELECT' in decoded and 'STORE DATA' in decoded, decoded
+        assert 'Malformed' not in decoded, decoded
+        # two packets an exchange: terminal (10.0.3.1, the console) -> card (10.0.3.2) and back
+        rows = [l.split('\t') for l in subprocess.run(
+            ['tshark', '-r', pcap, '-T', 'fields', '-e', '_ws.col.Source', '-e', '_ws.col.Destination',
+             '-e', 'frame.comment'], capture_output=True, text=True).stdout.splitlines()]
+        assert rows[0] == ['10.0.3.2', '10.0.3.1', '#%d console' % recs[0][0]], rows   # the ATR, from the card
+        assert rows[1][:2] == ['10.0.3.1', '10.0.3.2'] and rows[2][:2] == ['10.0.3.2', '10.0.3.1'], rows  # SELECT
+        assert any(r[2].endswith(', Le 00 added (T=0 sends none)') for r in rows), rows
+    print('ok: APDU trace on the console (%d records: ATR, SELECT, STORE DATA%s)'
+          % (len(recs), ', decoded by tshark' if decoded else ''))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('shell')
@@ -3185,6 +3250,8 @@ def main():
         r = card.es10(tlv(0xBF3C, b''))
         assert find(parse(r)[1], 0x80)[0] is None
         print('ok: EUICCInfo2, addresses, RAT, EID, memory reset')
+        if isinstance(card, QemuCard):
+            trace_tests(card)
         card.close()
         ok = True
     finally:

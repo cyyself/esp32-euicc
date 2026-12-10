@@ -15,7 +15,8 @@ own identity.
    (9eSIM, BLE-eSIM; ESTKme, ESTKme RED and BeeSIM have none),
 5. prints and saves the result (PKI/boards/<EID>.json).
 
---keep-data keeps the board as it is: nothing erased, its BLE passwords stay
+--keep-data keeps the board as it is: nothing erased (a board whose card data sits
+elsewhere in the new layout, standard or large-app, gets it moved there), its BLE passwords stay
 (unless --password is given), and so does its identity (unless --eid /
 --eid-from-mac / --sgp26 is given; replacing an identity the board was given
 needs --replace-identity: its key exists only on the board).  The board's record
@@ -39,6 +40,7 @@ import secrets
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -83,6 +85,18 @@ def release_build(chip):
     return os.path.join(HERE, '..', 'firmware', chip, 'target', CHIPS[chip], 'release')
 
 FILES = (('0x0', 'bootloader.bin'), ('0x8000', 'partitions.bin'), ('0x10000', 'esp32-euicc-fw.bin'))
+
+
+def partition(table, label):
+    """(offset, size) of partition `label` in an ESP-IDF partition table (its bytes), None
+    if it has none (or the bytes are no table, e.g. a blank board)"""
+    for o in range(0, len(table) - 31, 32):
+        magic, _, _, off, size = struct.unpack_from('<HBBII', table, o)
+        if magic != 0x50AA:
+            break
+        if table[o + 12:o + 28].split(b'\0')[0] == label.encode():
+            return off, size
+    return None
 
 
 def app_partition(table_bin):
@@ -193,6 +207,24 @@ def main():
         if os.path.getsize(app) > lim:
             raise SystemExit('%s is %d bytes, the app partition %d: it would overwrite the data after it'
                              % (app, os.path.getsize(app), lim))
+        moved = None
+        if a.keep_data:
+            # the card data where the new layout has it: moved if the board's table has it elsewhere
+            new = partition(open(table, 'rb').read(), 'euicc')
+            fd, board_table = tempfile.mkstemp(prefix='partitions-', suffix='.bin')
+            os.close(fd)
+            esptool(a.chip, a.port, a.baud, '--after', 'no_reset', 'read_flash', '0x8000', '0xC00', board_table)
+            old = partition(open(board_table, 'rb').read(), 'euicc')
+            os.remove(board_table)
+            if old and new and old != new:
+                if old[1] != new[1]:
+                    raise SystemExit('the card data is 0x%X bytes on the board, 0x%X in the new layout: '
+                                     'not moved' % (old[1], new[1]))
+                fd, moved = tempfile.mkstemp(prefix='euicc-data-', suffix='.bin')  # mode 0600: card secrets
+                os.close(fd)
+                print('moving the card data from 0x%06X to 0x%06X (the new layout) ...' % (old[0], new[0]))
+                esptool(a.chip, a.port, a.baud, '--after', 'no_reset', 'read_flash', hex(old[0]), hex(old[1]), moved)
+                write += [hex(new[0]), moved]
         if not a.keep_data:
             for label, off, size in data_partitions(table):
                 if label == 'phy_init':
@@ -200,7 +232,15 @@ def main():
                 print('erasing %-10s 0x%06X +0x%X' % (label, off, size))
                 esptool(a.chip, a.port, a.baud, '--after', 'no_reset', 'erase_region', hex(off), hex(size))
         print('flashing the firmware from %s ...' % build)
-        esptool(a.chip, a.port, a.baud, '--before', 'default_reset', '--after', 'hard_reset', *write)
+        try:
+            esptool(a.chip, a.port, a.baud, '--before', 'default_reset', '--after', 'hard_reset', *write)
+        except SystemExit:
+            if moved:
+                print('the card data read from the board is in %s (it holds its keys: delete it once restored)'
+                      % moved)
+            raise
+        if moved:
+            os.remove(moved)
     keep_identity = a.keep_data and not (a.eid or a.eid_from_mac or a.sgp26)
     keep_board = a.keep_data or a.no_flash  # its stored state is still there
 

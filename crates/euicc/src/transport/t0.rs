@@ -263,6 +263,25 @@ pub trait T0Card {
     /// Background work while the terminal is idle between commands (see
     /// [`T0Io::wait_command`]); the firmware serves its host requests here.
     fn idle(&mut self) {}
+    /// An exchange of the [`session`] is over (its last byte sent): for a trace
+    /// of what went over the line.  Called on the session's time between
+    /// commands, so it must not wait.  The default: nothing.
+    fn trace(&mut self, _exchange: Exchange<'_>) {}
+}
+
+/// What the terminal and the card exchanged in a [`session`], as it went over
+/// the line (procedure bytes left out): see [`T0Card::trace`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Exchange<'a> {
+    /// The answer to reset.
+    Atr(&'a [u8]),
+    /// A PPS: the terminal's request and the card's answer (empty: none; the
+    /// terminal then resets the card).
+    Pps { request: &'a [u8], answer: &'a [u8] },
+    /// One command (a TPDU): its header, the data after the ACK in either
+    /// direction (P3 bytes to the card, or the answer's data to the terminal),
+    /// and the status word.
+    Command { header: [u8; Header::LEN], to_card: &'a [u8], to_terminal: &'a [u8], sw: [u8; 2] },
 }
 
 // ------------------------------------------------------------------ state
@@ -437,6 +456,8 @@ struct Lazy<'a> {
     io: &'a mut dyn T0Io,
     ins: u8,
     received: bool,
+    /// a copy of the data fetched (for [`T0Card::trace`]): its first bytes
+    copy: &'a mut [u8],
 }
 
 impl DataFetch for Lazy<'_> {
@@ -450,6 +471,8 @@ impl DataFetch for Lazy<'_> {
         self.io.set_busy(true);
         received.map_err(FetchError::Transport)?;
         self.received = true;
+        let n = buf.len().min(self.copy.len());
+        self.copy[..n].copy_from_slice(&buf[..n]);
         Ok(())
     }
 }
@@ -577,15 +600,37 @@ fn pps1_rate(ta1: u8, pps1: u8) -> Option<(u16, u8)> {
 }
 
 /// The rest of a PPS request (PPSS received) and the answer to it.
-fn negotiate_pps(ta1: u8, io: &mut dyn T0Io) -> Result<(), T0Error> {
+/// The bytes of a PPS exchange, for [`Exchange::Pps`]: at most PPSS, PPS0,
+/// PPS1-3 and PCK from the terminal, PPSS, PPS0, PPS1 and PCK from the card.
+struct PpsBytes {
+    request: [u8; 6],
+    request_len: usize,
+    answer: [u8; 4],
+    answer_len: usize,
+}
+
+impl PpsBytes {
+    fn push(&mut self, byte: u8) {
+        if self.request_len < self.request.len() {
+            self.request[self.request_len] = byte;
+            self.request_len += 1;
+        }
+    }
+}
+
+fn negotiate_pps(ta1: u8, io: &mut dyn T0Io) -> Result<PpsBytes, T0Error> {
+    let mut pps = PpsBytes { request: [0; 6], request_len: 0, answer: [0; 4], answer_len: 0 };
+    pps.push(PPSS);
     let mut byte = [0u8; 1];
     io.receive(&mut byte, BYTE_TIMEOUT_MS)?;
     let pps0 = byte[0];
+    pps.push(pps0);
     let mut check = PPSS ^ pps0;
     let mut pps1 = None;
     for bit in [PPS0_PPS1, PPS0_PPS2, PPS0_PPS3] {
         if pps0 & bit != 0 {
             io.receive(&mut byte, BYTE_TIMEOUT_MS)?;
+            pps.push(byte[0]);
             check ^= byte[0];
             if bit == PPS0_PPS1 {
                 pps1 = Some(byte[0]);
@@ -593,10 +638,11 @@ fn negotiate_pps(ta1: u8, io: &mut dyn T0Io) -> Result<(), T0Error> {
         }
     }
     io.receive(&mut byte, BYTE_TIMEOUT_MS)?; // PCK
+    pps.push(byte[0]);
     check ^= byte[0];
     if check != 0 || pps0 & PPS0_PROTOCOL != 0 {
         logw!("PPS rejected (bad PCK or protocol T={})", pps0 & PPS0_PROTOCOL);
-        return Ok(()); // no answer: the terminal will reset
+        return Ok(pps); // no answer: the terminal will reset
     }
     // PPS2 and PPS3 are not answered; PPS1 if the card supports it
     let mut reply = [PPSS, 0, 0, 0];
@@ -612,7 +658,9 @@ fn negotiate_pps(ta1: u8, io: &mut dyn T0Io) -> Result<(), T0Error> {
     io.send(&reply[..=len])?;
     io.set_rate(f, d);
     logi!("PPS: F={} D={}", f, d);
-    Ok(())
+    pps.answer = reply;
+    pps.answer_len = len + 1;
+    Ok(pps)
 }
 
 /// INS '6X' and '9X' are not instructions (they would be procedure bytes,
@@ -633,7 +681,9 @@ pub fn session<C: T0Card + ?Sized>(card: &mut C, io: &mut dyn T0Io) -> T0Error {
 fn serve<C: T0Card + ?Sized>(card: &mut C, io: &mut dyn T0Io) -> Result<Infallible, T0Error> {
     let iface = card.interface();
     card.t0_state().clear(iface);
-    io.send(&card.atr())?;
+    let atr = card.atr();
+    io.send(&atr)?;
+    card.trace(Exchange::Atr(&atr));
     // The ATR has to start within 40000 clock cycles after RST; anything slow
     // (e.g. loading another profile's file system) happens after it.  The
     // terminal's first bytes are buffered by the transport meanwhile.
@@ -645,7 +695,11 @@ fn serve<C: T0Card + ?Sized>(card: &mut C, io: &mut dyn T0Io) -> Result<Infallib
         let cla = io.wait_command(&mut || card.idle())?;
         if first && cla == PPSS {
             first = false;
-            negotiate_pps(card.ta1(), io)?;
+            let pps = negotiate_pps(card.ta1(), io)?;
+            card.trace(Exchange::Pps {
+                request: &pps.request[..pps.request_len],
+                answer: &pps.answer[..pps.answer_len],
+            });
             continue;
         }
         first = false;
@@ -668,7 +722,9 @@ fn serve<C: T0Card + ?Sized>(card: &mut C, io: &mut dyn T0Io) -> Result<Infallib
         let has_data = kind == CommandData::Lc && p3 != 0;
         let lazy = kind == CommandData::OnDemand && p3 != 0;
         if is_invalid_ins(header.ins) {
-            io.send(&Sw::INS_NOT_SUPPORTED.to_bytes())?;
+            let sw = Sw::INS_NOT_SUPPORTED.to_bytes();
+            io.send(&sw)?;
+            card.trace(Exchange::Command { header: header.to_bytes(), to_card: &[], to_terminal: &[], sw });
             continue;
         }
         let received = &mut data[..usize::from(p3)];
@@ -681,18 +737,22 @@ fn serve<C: T0Card + ?Sized>(card: &mut C, io: &mut dyn T0Io) -> Result<Infallib
             }
         }
         io.set_busy(true);
-        let response = if lazy {
-            let mut fetch = Lazy { io: &mut *io, ins, received: false };
-            command(card, &header, None, Some(&mut fetch))
+        let (response, fetched) = if lazy {
+            let mut fetch = Lazy { io: &mut *io, ins, received: false, copy: &mut *received };
+            let response = command(card, &header, None, Some(&mut fetch));
+            (response, fetch.received)
         } else {
-            command(card, &header, has_data.then_some(&*received), None)
+            (command(card, &header, has_data.then_some(&*received), None), has_data)
         };
         io.set_busy(false);
         if !response.data.is_empty() {
             io.send(&[ins])?;
             io.send(&response.data)?;
         }
-        io.send(&response.sw.to_bytes())?;
+        let sw = response.sw.to_bytes();
+        io.send(&sw)?;
+        let to_card = if fetched { &*received } else { &[] };
+        card.trace(Exchange::Command { header: header.to_bytes(), to_card, to_terminal: &response.data, sw });
     }
 }
 
@@ -700,6 +760,7 @@ fn serve<C: T0Card + ?Sized>(card: &mut C, io: &mut dyn T0Io) -> Result<Infallib
 pub(crate) mod tests {
     use super::*;
     use alloc::collections::VecDeque;
+    use alloc::format;
     use alloc::vec;
     use std::string::String;
 
@@ -726,6 +787,9 @@ pub(crate) mod tests {
         pub(crate) calls: Vec<Vec<u8>>,
         /// replay: answers in order (each with the command expected)
         pub(crate) replay: VecDeque<(Vec<u8>, Vec<u8>)>,
+        /// what [`T0Card::trace`] was given, in hex: "ATR ...", "PPS req > answer",
+        /// "header to_card > to_terminal sw"
+        pub(crate) traced: Vec<String>,
     }
 
     impl FakeCard {
@@ -739,6 +803,7 @@ pub(crate) mod tests {
                 stored: Vec::new(),
                 calls: Vec::new(),
                 replay: VecDeque::new(),
+                traced: Vec::new(),
             }
         }
         pub(crate) fn answer(&mut self, prefix: &str, resp: &str) {
@@ -836,6 +901,21 @@ pub(crate) mod tests {
         }
         fn ta1(&self) -> u8 {
             0x96
+        }
+        fn trace(&mut self, exchange: Exchange<'_>) {
+            self.traced.push(match exchange {
+                Exchange::Atr(atr) => format!("ATR {}", hex::encode(atr)),
+                Exchange::Pps { request, answer } => {
+                    format!("PPS {} > {}", hex::encode(request), hex::encode(answer))
+                }
+                Exchange::Command { header, to_card, to_terminal, sw } => format!(
+                    "{} {} > {} {}",
+                    hex::encode(header),
+                    hex::encode(to_card),
+                    hex::encode(to_terminal),
+                    hex::encode(sw)
+                ),
+            });
         }
     }
 
@@ -1020,6 +1100,49 @@ pub(crate) mod tests {
         o += 2;
         assert_eq!(o, out.len());
         assert_eq!(io.busy, [true, false, true, false, true, false]);
+        // the trace: what went over the line, procedure bytes left out
+        let fci = String::from("62") + &"11".repeat(fl as usize - 1);
+        assert_eq!(
+            c.traced,
+            [
+                format!("ATR {}", hex::encode(ATR)),
+                "PPS ff109679 > ff109679".into(),
+                "00a4000402 3f00 >  6120".into(),
+                format!("00c0000020  > {fci} 9000"),
+                "00b0000000  >  6986".into(),
+            ]
+        );
+    }
+
+    #[test]
+    fn trace_lazy_data_and_invalid_ins() {
+        let mut c = FakeCard::new();
+        let script = [
+            0x00, 0xA4, 0x04, 0x00, 0x06, 0xF0, 0, 0, 0, 1, 1, // SELECT the test applet (Lc)
+            0x80, 0x03, 0x00, 0x00, 0x02, 0xAB, 0xCD, // store: its data fetched on demand
+            0x80, 0x04, 0x00, 0x00, 0x02, // read it back (case 2)
+            0x00, 0x60, 0x00, 0x00, 0x00, // INS 60: not an instruction
+        ];
+        let mut io = Script::new(&script);
+        assert_eq!(session(&mut c, &mut io), T0Error::Reset);
+        assert_eq!(
+            c.traced[1..],
+            [
+                "00a4040006 f00000000101 >  6102",
+                "8003000002 abcd >  9000",
+                "8004000002  > abcd 9000",
+                "0060000000  >  6d00",
+            ]
+        );
+    }
+
+    #[test]
+    fn trace_rejected_pps() {
+        let mut c = FakeCard::new();
+        // PCK wrong: no answer (the terminal resets)
+        let mut io = Script::new(&[0xFF, 0x10, 0x96, 0x00]);
+        session(&mut c, &mut io);
+        assert_eq!(c.traced[1..], ["PPS ff109600 > "]);
     }
 
     #[test]

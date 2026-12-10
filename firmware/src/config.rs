@@ -71,6 +71,8 @@ pub(crate) const BLE_TX_POWER: i32 = sys::CONFIG_EUICC_BLE_TX_POWER as i32;
 
 /// The SIM Toolkit menu (switch profile, Bluetooth).
 pub(crate) const STK_MENU: bool = cfg!(esp_idf_euicc_stk_menu);
+/// ... with "Debug" (the APDU trace's and the Wi-Fi's settings).
+pub(crate) const STK_DEBUG_MENU: bool = cfg!(esp_idf_euicc_stk_debug_menu);
 /// The dummy profile shown while no profile is enabled.
 pub(crate) const DUMMY_PROFILE: bool = cfg!(esp_idf_euicc_dummy_profile);
 /// The core's self test at boot.

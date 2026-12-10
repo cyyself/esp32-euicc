@@ -262,12 +262,16 @@ class SerialConsole:
         self.s.write(line.encode() + b'\r')
         self.s.flush()
         out, buf, end = [], b'', time.time() + timeout
+        echo = line.strip()   # the console echoes the line first
         while time.time() < end:
             buf += self.s.read(4096)
             while b'\n' in buf:
                 l, buf = buf.split(b'\n', 1)
                 l = l.decode('utf-8', 'replace').strip()
                 if not l or self.LOG.match(l):
+                    continue
+                if echo is not None and l == echo:
+                    echo = None
                     continue
                 if l == 'OK':
                     return out

@@ -15,6 +15,12 @@
 //!                         set a password (GET INPUT), new random password,
 //!                         transmit power (SELECT ITEM of the radio's levels),
 //!                         the advertised protocols
+//!     Debug               (StkMenu::DEBUG, a platform with an APDU trace / Wi-Fi)
+//!       Trace             its state, USB / TCP on/off, the UDP address (GET
+//!                         INPUT), all off
+//!       Wi-Fi             its state, on/off, search networks (SELECT ITEM of the
+//!                         scan, then the password: GET INPUT), enter a network
+//!                         (GET INPUT of name and password), forget it
 //! ```
 //!
 //! The menu is set up after the TERMINAL PROFILE, if the phone supports SET UP
@@ -40,7 +46,7 @@ use core::fmt;
 
 use crate::apdu::{CmdResult, Response, Sw};
 use crate::ble::{Proto, MAX_ADVERTISED, PASSWORD_MAX};
-use crate::platform::plat;
+use crate::platform::{plat, TraceChange, WifiChange};
 use crate::rsp::profiles::{Profile, ProfileError, SlotId, ICCID_LEN};
 use crate::rsp::tag::{PROFILE_NAME, SERVICE_PROVIDER_NAME};
 use crate::tlv::{Tlv, TlvIter};
@@ -85,6 +91,17 @@ const BLUETOOTH_TEXT_MAX: usize = 399;
 const NINE_ESIM_PASSWORD_LEN: u8 = 6;
 /// The shortest password of the other protocols.
 const PASSWORD_MIN: u8 = 4;
+/// The trace's state shown: at most this many bytes.
+const TRACE_TEXT_MAX: usize = 399;
+/// The UDP address of the trace ("255.255.255.255:65535"), the Wi-Fi network's
+/// name and password: at most this many characters.
+const UDP_ADDRESS_MAX: u8 = 21;
+const WIFI_SSID_MAX: u8 = 32;
+const WIFI_PASSWORD_MAX: u8 = 63;
+/// A WPA password's shortest length.
+const WIFI_PASSWORD_MIN: usize = 8;
+/// The networks of a scan shown at most (fewer if the command does not fit).
+const WIFI_NETWORKS_MAX: usize = 12;
 
 /// The main menu (SET UP MENU): its items, by item identifier.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -96,6 +113,8 @@ enum MainMenu {
     Bluetooth = 2,
     /// the toolkit applets' entries, under the presented profile's name
     Toolkit = 3,
+    /// "Debug": the APDU trace and Wi-Fi menu
+    Debug = 4,
 }
 
 impl MainMenu {
@@ -104,6 +123,75 @@ impl MainMenu {
             1 => Some(MainMenu::SwitchProfile),
             2 => Some(MainMenu::Bluetooth),
             3 => Some(MainMenu::Toolkit),
+            4 => Some(MainMenu::Debug),
+            _ => None,
+        }
+    }
+}
+
+/// The debug menu (SELECT ITEM): its items, by item identifier.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+enum DebugMenu {
+    /// the APDU trace's menu
+    Trace = 1,
+    /// the Wi-Fi menu
+    Wifi = 2,
+}
+
+/// The trace menu (SELECT ITEM): its items, by item identifier.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+enum TraceMenu {
+    /// show the trace's state
+    Show = 1,
+    /// the trace on the console (USB) on or off
+    Usb = 2,
+    /// the pcap stream to a TCP client on or off
+    Tcp = 3,
+    /// GET INPUT of the address the GSMTAP datagrams go to (empty: none)
+    Udp = 4,
+    /// every sink off
+    Off = 5,
+}
+
+impl TraceMenu {
+    fn from_id(id: u8) -> Option<TraceMenu> {
+        match id {
+            1 => Some(TraceMenu::Show),
+            2 => Some(TraceMenu::Usb),
+            3 => Some(TraceMenu::Tcp),
+            4 => Some(TraceMenu::Udp),
+            5 => Some(TraceMenu::Off),
+            _ => None,
+        }
+    }
+}
+
+/// The Wi-Fi menu (SELECT ITEM): its items, by item identifier.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+enum WifiMenu {
+    /// show the Wi-Fi's state
+    Show = 1,
+    /// Wi-Fi on or off
+    Toggle = 2,
+    /// scan, then SELECT ITEM of the networks found
+    Search = 3,
+    /// GET INPUT of a network's name (a hidden one), then of its password
+    Enter = 4,
+    /// no network
+    Forget = 5,
+}
+
+impl WifiMenu {
+    fn from_id(id: u8) -> Option<WifiMenu> {
+        match id {
+            1 => Some(WifiMenu::Show),
+            2 => Some(WifiMenu::Toggle),
+            3 => Some(WifiMenu::Search),
+            4 => Some(WifiMenu::Enter),
+            5 => Some(WifiMenu::Forget),
             _ => None,
         }
     }
@@ -169,6 +257,20 @@ enum Dialog {
     System,
     /// SELECT ITEM of the Bluetooth protocols
     Protocols,
+    /// SELECT ITEM of the debug menu (trace, Wi-Fi)
+    Debug,
+    /// SELECT ITEM of the APDU trace's settings
+    Trace,
+    /// GET INPUT of the address of the trace's UDP datagrams
+    TraceUdp,
+    /// SELECT ITEM of the Wi-Fi settings
+    Wifi,
+    /// SELECT ITEM of the networks a scan found (`State::wifi_found`)
+    WifiNetworks,
+    /// GET INPUT of a Wi-Fi network's name
+    WifiName,
+    /// GET INPUT of the Wi-Fi network's password (its name: `State::wifi_network`)
+    WifiPassword,
 }
 
 /// The card's proactive session.
@@ -248,6 +350,11 @@ pub(crate) struct State {
     polling_sent: Option<u16>,
     /// the signature of the menu set up
     menu_sent: Option<u32>,
+    /// the Wi-Fi network's name chosen or entered in the debug menu, until its
+    /// password is
+    wifi_network: Option<String>,
+    /// the networks of the Wi-Fi scan shown: item k + 1 is `wifi_found[k]` (name, open)
+    wifi_found: Vec<(String, bool)>,
 }
 
 /// The label of a profile: its nickname, profile name, service provider
@@ -275,6 +382,16 @@ fn profile_label(profile: &Profile, max: usize) -> Vec<u8> {
         }
     }
     out
+}
+
+/// The text of a GET INPUT answer (at most `max_chars` printable ASCII characters,
+/// spaces too if `spaces`): empty for a null text string (nothing entered); None
+/// for none, or for one that holds anything else.
+fn input_text(text: Option<&[u8]>, max_chars: u8, spaces: bool) -> Option<String> {
+    match text? {
+        [] => Some(String::new()),
+        t => decode_text(t, usize::from(max_chars), spaces),
+    }
 }
 
 /// A TERMINAL RESPONSE (TS 102 223 6.8): the data objects the card reads.
@@ -450,6 +567,9 @@ impl Euicc {
         }
         if self.cfg.stk_menu.contains(StkMenu::BLE) {
             c.item(MainMenu::Bluetooth as u8, b"Bluetooth", ALPHA_MAX);
+        }
+        if self.has_debug_menu() {
+            c.item(MainMenu::Debug as u8, b"Debug", ALPHA_MAX);
         }
         self.send_card_command(&c, Dialog::MainMenu);
         self.stk.menu_dirty = false;
@@ -825,7 +945,7 @@ impl Euicc {
     /// one the prompt was for, while it is still the one of the menu (the
     /// protocols may have changed over another interface meanwhile).
     fn bluetooth_password_entered(&mut self, text: Option<&[u8]>, protocol: Proto) {
-        let password = text.and_then(|t| decode_text(t, PASSWORD_MAX + 1));
+        let password = text.and_then(|t| decode_text(t, PASSWORD_MAX + 1, false));
         match (password, self.menu_password_protocol().filter(|&p| p == protocol)) {
             (None, _) => self.show_message("Not set: only letters, digits and punctuation (ASCII), no spaces."),
             (Some(_), None) => self.show_message("Not set: no protocol with a password"),
@@ -876,6 +996,241 @@ impl Euicc {
             Some(BluetoothMenu::TxPower) if self.menu_has_tx_levels() => self.tx_power_menu(),
             Some(BluetoothMenu::Protocols) => self.protocols_menu(),
             _ => {}
+        }
+    }
+
+    /// The menu has "Debug": the build asks for it and the platform has an APDU
+    /// trace or Wi-Fi.
+    fn has_debug_menu(&self) -> bool {
+        self.cfg.stk_menu.contains(StkMenu::DEBUG) && (plat().trace_state().is_some() || plat().wifi_state().is_some())
+    }
+
+    /// SELECT ITEM of the debug menu: the trace's and the Wi-Fi's.
+    fn debug_menu(&mut self) {
+        let mut c = self.card_command(CommandType::SelectItem, Qualifier::NONE, Device::Terminal);
+        c.title(b"Debug");
+        if plat().trace_state().is_some() {
+            c.item(DebugMenu::Trace as u8, b"Trace", ALPHA_MAX);
+        }
+        if plat().wifi_state().is_some() {
+            c.item(DebugMenu::Wifi as u8, b"Wi-Fi", ALPHA_MAX);
+        }
+        self.send_card_command(&c, Dialog::Debug);
+    }
+
+    /// The debug menu's item chosen.
+    fn debug_chosen(&mut self, item: u8) {
+        if item == DebugMenu::Trace as u8 && plat().trace_state().is_some() {
+            self.trace_menu();
+        } else if item == DebugMenu::Wifi as u8 && plat().wifi_state().is_some() {
+            self.wifi_menu();
+        }
+    }
+
+    /// SELECT ITEM of the APDU trace's settings (TCP and UDP with a platform that has
+    /// Wi-Fi, the UDP address with a terminal that has GET INPUT).
+    fn trace_menu(&mut self) {
+        let Some(s) = plat().trace_state() else { return };
+        let wifi = plat().wifi_state().is_some();
+        let input = self.stk.terminal_profile.supports(Facility::GET_INPUT);
+        let mut c = self.card_command(CommandType::SelectItem, Qualifier::NONE, Device::Terminal);
+        c.title(b"Trace");
+        c.item(TraceMenu::Show as u8, b"Show trace status", ALPHA_MAX);
+        let usb: &[u8] = if s.usb { b"Turn USB trace off" } else { b"Turn USB trace on" };
+        c.item(TraceMenu::Usb as u8, usb, ALPHA_MAX);
+        if wifi {
+            let tcp: &[u8] = if s.tcp { b"Turn TCP trace off" } else { b"Turn TCP trace on" };
+            c.item(TraceMenu::Tcp as u8, tcp, ALPHA_MAX);
+            if input {
+                let udp = format!("UDP trace: {}", s.udp.as_deref().unwrap_or("off"));
+                c.item(TraceMenu::Udp as u8, udp.as_bytes(), ALPHA_MAX);
+            }
+        }
+        c.item(TraceMenu::Off as u8, b"Turn all traces off", ALPHA_MAX);
+        self.send_card_command(&c, Dialog::Trace);
+    }
+
+    /// DISPLAY TEXT of the APDU trace's state, after `head`.
+    fn show_trace(&mut self, head: &str) {
+        let Some(s) = plat().trace_state() else { return };
+        let on = |on: bool| if on { "on" } else { "off" };
+        let mut t = format!("{head}USB trace: {}", on(s.usb));
+        if let Some(w) = plat().wifi_state() {
+            t.push_str(&format!("\nTCP trace: {}\nUDP trace: {}", on(s.tcp), s.udp.as_deref().unwrap_or("off")));
+            if (s.tcp || s.udp.is_some()) && !w.on {
+                t.push_str("\n(Wi-Fi is off)");
+            }
+        }
+        t.push_str(&format!("\n{} records, {} dropped", s.records, s.dropped));
+        truncate(&mut t, TRACE_TEXT_MAX);
+        self.show_message(&t);
+    }
+
+    /// Change the APDU trace: then its state, or why it did not change.
+    fn change_trace(&mut self, change: TraceChange<'_>) {
+        match plat().trace_change(change) {
+            Ok(()) => self.show_trace(""),
+            Err(e) => self.show_message(&format!("Not changed: {e}")),
+        }
+    }
+
+    /// The trace menu's item chosen.
+    fn trace_chosen(&mut self, item: u8) {
+        let Some(s) = plat().trace_state() else { return };
+        let wifi = plat().wifi_state().is_some();
+        match TraceMenu::from_id(item) {
+            Some(TraceMenu::Show) => self.show_trace(""),
+            Some(TraceMenu::Usb) => self.change_trace(TraceChange::Usb(!s.usb)),
+            Some(TraceMenu::Tcp) if wifi => self.change_trace(TraceChange::Tcp(!s.tcp)),
+            Some(TraceMenu::Udp) if wifi => self.get_input(
+                "Send the trace to (IP address, :port optional; empty: stop):",
+                UDP_ADDRESS_MAX,
+                Dialog::TraceUdp,
+            ),
+            Some(TraceMenu::Off) => self.change_trace(TraceChange::Off),
+            _ => {}
+        }
+    }
+
+    /// GET INPUT of up to `max` characters (none is an answer too) after `prompt`.
+    fn get_input(&mut self, prompt: &str, max: u8, dialog: Dialog) {
+        let mut c = self.card_command(CommandType::GetInput, Qualifier::ALPHABET, Device::Terminal);
+        c.text(prompt);
+        c.put(Tag::RESPONSE_LENGTH, &[0, max]); // minimum, maximum
+        self.send_card_command(&c, dialog);
+    }
+
+    /// The UDP address entered: the datagrams go there (nothing entered: nowhere).
+    fn udp_address_entered(&mut self, text: Option<&[u8]>) {
+        match input_text(text, UDP_ADDRESS_MAX, false) {
+            None => self.show_message("Not changed: an IP address, e.g. 192.168.1.10 or 192.168.1.10:4729"),
+            Some(a) if a.is_empty() => self.change_trace(TraceChange::Udp(None)),
+            Some(a) => self.change_trace(TraceChange::Udp(Some(&a))),
+        }
+    }
+
+    /// SELECT ITEM of the Wi-Fi settings (the ones that take text with a terminal
+    /// that has GET INPUT).
+    fn wifi_menu(&mut self) {
+        let Some(w) = plat().wifi_state() else { return };
+        let input = self.stk.terminal_profile.supports(Facility::GET_INPUT);
+        let mut c = self.card_command(CommandType::SelectItem, Qualifier::NONE, Device::Terminal);
+        c.title(if w.on { b"Wi-Fi: on" } else { b"Wi-Fi: off" });
+        c.item(WifiMenu::Show as u8, b"Show Wi-Fi status", ALPHA_MAX);
+        let toggle: &[u8] = if w.on { b"Turn Wi-Fi off" } else { b"Turn Wi-Fi on" };
+        c.item(WifiMenu::Toggle as u8, toggle, ALPHA_MAX);
+        c.item(WifiMenu::Search as u8, b"Search networks", ALPHA_MAX);
+        if input {
+            c.item(WifiMenu::Enter as u8, b"Enter a network", ALPHA_MAX);
+        }
+        if let Some(n) = &w.network {
+            c.item(WifiMenu::Forget as u8, format!("Forget {n}").as_bytes(), ALPHA_MAX);
+        }
+        self.send_card_command(&c, Dialog::Wifi);
+    }
+
+    /// DISPLAY TEXT of the Wi-Fi's state, after `head`.
+    fn show_wifi(&mut self, head: &str) {
+        let Some(w) = plat().wifi_state() else { return };
+        let mut t = format!(
+            "{head}Wi-Fi: {}\nNetwork: {}",
+            if w.on { "on" } else { "off" },
+            w.network.as_deref().unwrap_or("none")
+        );
+        if !w.link.is_empty() {
+            t.push_str(&format!("\n{}", w.link));
+        }
+        truncate(&mut t, TRACE_TEXT_MAX);
+        self.show_message(&t);
+    }
+
+    /// Change the Wi-Fi: then its state (after `head`), or why it did not change.
+    fn change_wifi(&mut self, change: WifiChange<'_>, head: &str) {
+        match plat().wifi_change(change) {
+            Ok(()) => self.show_wifi(head),
+            Err(e) => self.show_message(&format!("Not changed: {e}")),
+        }
+    }
+
+    /// The Wi-Fi menu's item chosen.
+    fn wifi_chosen(&mut self, item: u8) {
+        let Some(w) = plat().wifi_state() else { return };
+        match WifiMenu::from_id(item) {
+            Some(WifiMenu::Show) => self.show_wifi(""),
+            Some(WifiMenu::Toggle) => self.change_wifi(WifiChange::On(!w.on), ""),
+            Some(WifiMenu::Search) => self.wifi_networks_menu(),
+            Some(WifiMenu::Enter) => {
+                self.stk.wifi_network = None;
+                self.get_input("Wi-Fi network name:", WIFI_SSID_MAX, Dialog::WifiName);
+            }
+            Some(WifiMenu::Forget) if w.network.is_some() => self.change_wifi(WifiChange::Network(None), ""),
+            _ => {}
+        }
+    }
+
+    /// Scan (the phone waits: NULL procedure bytes), then SELECT ITEM of the
+    /// networks found, the strongest first, as many as fit.
+    fn wifi_networks_menu(&mut self) {
+        let found = match plat().wifi_scan() {
+            Ok(found) => found,
+            Err(e) => return self.show_message(&format!("No search: {e}")),
+        };
+        if found.is_empty() {
+            self.stk.wifi_found.clear();
+            return self.show_message("No networks found.");
+        }
+        let mut n = found.len().min(WIFI_NETWORKS_MAX);
+        loop {
+            let mut c = self.card_command(CommandType::SelectItem, Qualifier::NONE, Device::Terminal);
+            c.title(b"Wi-Fi networks");
+            for (k, net) in found.iter().take(n).enumerate() {
+                let label = format!("{} {} dBm{}", net.ssid, net.rssi, if net.open { " open" } else { "" });
+                c.item(k as u8 + 1, label.as_bytes(), ALPHA_MAX);
+            }
+            if !c.command.is_too_long() || n == 1 {
+                self.stk.wifi_found = found.iter().take(n).map(|net| (net.ssid.clone(), net.open)).collect();
+                self.send_card_command(&c, Dialog::WifiNetworks);
+                return;
+            }
+            n -= 1;
+        }
+    }
+
+    /// A network of the scan chosen: joined (an open one), or its password asked for.
+    fn wifi_network_chosen(&mut self, item: u8) {
+        let Some((ssid, open)) = usize::from(item).checked_sub(1).and_then(|k| self.stk.wifi_found.get(k)).cloned()
+        else {
+            return;
+        };
+        if open {
+            self.change_wifi(WifiChange::Network(Some((&ssid, ""))), "Network set.\n");
+        } else {
+            self.stk.wifi_network = Some(ssid);
+            self.get_input("Wi-Fi password:", WIFI_PASSWORD_MAX, Dialog::WifiPassword);
+        }
+    }
+
+    /// A Wi-Fi network's name entered: then its password (nothing entered: nothing).
+    fn wifi_name_entered(&mut self, text: Option<&[u8]>) {
+        match input_text(text, WIFI_SSID_MAX, true) {
+            None => self.show_message("Not changed: only ASCII letters, digits, spaces and punctuation"),
+            Some(n) if n.is_empty() => {}
+            Some(n) => {
+                self.stk.wifi_network = Some(n);
+                self.get_input("Wi-Fi password (empty: an open network):", WIFI_PASSWORD_MAX, Dialog::WifiPassword);
+            }
+        }
+    }
+
+    /// The Wi-Fi network's password entered: the network is set, Wi-Fi on.
+    fn wifi_password_entered(&mut self, text: Option<&[u8]>) {
+        let Some(network) = self.stk.wifi_network.take() else { return };
+        match input_text(text, WIFI_PASSWORD_MAX, true) {
+            None => self.show_message("Not changed: only ASCII letters, digits, spaces and punctuation"),
+            Some(p) if !p.is_empty() && p.len() < WIFI_PASSWORD_MIN => {
+                self.show_message("Not changed: a WPA password has 8 to 63 characters")
+            }
+            Some(p) => self.change_wifi(WifiChange::Network(Some((&network, &p))), "Network set.\n"),
         }
     }
 
@@ -1024,6 +1379,7 @@ impl Euicc {
             Some(MainMenu::SwitchProfile) if self.cfg.stk_menu.contains(StkMenu::PROFILES) => self.profiles_menu(),
             Some(MainMenu::Toolkit) => self.applets_menu(),
             Some(MainMenu::Bluetooth) if self.cfg.stk_menu.contains(StkMenu::BLE) => self.bluetooth_menu(),
+            Some(MainMenu::Debug) if self.has_debug_menu() => self.debug_menu(),
             _ => {}
         }
         acknowledged
@@ -1074,6 +1430,13 @@ impl Euicc {
             }
             Dialog::TxPower => self.tx_power_chosen(item),
             Dialog::Password(protocol) => self.bluetooth_password_entered(r.text, protocol),
+            Dialog::Debug => self.debug_chosen(item),
+            Dialog::Trace => self.trace_chosen(item),
+            Dialog::TraceUdp => self.udp_address_entered(r.text),
+            Dialog::Wifi => self.wifi_chosen(item),
+            Dialog::WifiNetworks => self.wifi_network_chosen(item),
+            Dialog::WifiName => self.wifi_name_entered(r.text),
+            Dialog::WifiPassword => self.wifi_password_entered(r.text),
             Dialog::MainMenu | Dialog::Message | Dialog::Toolkit | Dialog::System => {} // nothing follows
         }
         self.send_system_commands();

@@ -7,6 +7,7 @@
 //! [`logi!`](crate::logi) / [`logd!`](crate::logd) macros.
 
 use alloc::boxed::Box;
+use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 use core::sync::atomic::{AtomicPtr, Ordering};
@@ -66,6 +67,67 @@ pub struct DeviceId {
     pub unique_id: Option<[u8; UNIQUE_ID_LEN]>,
 }
 
+/// The platform's APDU trace (the firmware's: docs/trace.md), as the SIM Toolkit
+/// menu's "Debug" shows it ([`StkMenu::DEBUG`](crate::StkMenu::DEBUG)).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TraceState {
+    /// The trace on the console (USB).
+    pub usb: bool,
+    /// The pcap stream to a TCP client (over Wi-Fi).
+    pub tcp: bool,
+    /// Where the GSMTAP datagrams go ("<ip>:<port>", over Wi-Fi); None: nowhere.
+    pub udp: Option<String>,
+    /// The records made since start-up.
+    pub records: u32,
+    /// ... of them dropped.
+    pub dropped: u32,
+}
+
+/// A change of the APDU trace that the SIM Toolkit menu asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TraceChange<'a> {
+    /// The trace on the console (USB) on or off.
+    Usb(bool),
+    /// The pcap stream to a TCP client on or off.
+    Tcp(bool),
+    /// GSMTAP datagrams to this address ("<ip>[:<port>]"), or none.
+    Udp(Option<&'a str>),
+    /// Every sink off.
+    Off,
+}
+
+/// The platform's Wi-Fi (the trace's network), as the SIM Toolkit menu shows it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WifiState {
+    /// Wi-Fi is on: it joins the network, if one is set.
+    pub on: bool,
+    /// The network's name; None: none is set.
+    pub network: Option<String>,
+    /// The link as it is shown: the board's address, or why it has none.
+    pub link: String,
+}
+
+/// A change of the Wi-Fi that the SIM Toolkit menu asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WifiChange<'a> {
+    /// Wi-Fi on or off.
+    On(bool),
+    /// The network to join (name, password; an empty password: an open network),
+    /// which turns Wi-Fi on; or none.
+    Network(Option<(&'a str, &'a str)>),
+}
+
+/// A network a Wi-Fi scan found.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WifiNetwork {
+    /// Its name.
+    pub ssid: String,
+    /// Its signal strength (dBm).
+    pub rssi: i8,
+    /// It needs no password.
+    pub open: bool,
+}
+
 /// The services the core needs from the platform it runs on.
 ///
 /// The core is single-threaded: the firmware serialises every call into it
@@ -94,6 +156,29 @@ pub trait Platform: Sync {
     fn log(&self, level: Level, args: fmt::Arguments<'_>);
     /// Let other tasks run during long computations.
     fn yield_now(&self) {}
+    /// The APDU trace's state; None (the default): the platform has no trace.
+    fn trace_state(&self) -> Option<TraceState> {
+        None
+    }
+    /// Change the APDU trace; Err: why it did not change (shown to the user).
+    fn trace_change(&self, change: TraceChange<'_>) -> Result<(), String> {
+        let _ = change;
+        Err(String::from("no trace on this platform"))
+    }
+    /// The Wi-Fi's state; None (the default): the platform has no Wi-Fi.
+    fn wifi_state(&self) -> Option<WifiState> {
+        None
+    }
+    /// Change the Wi-Fi; Err: why it did not change (shown to the user).
+    fn wifi_change(&self, change: WifiChange<'_>) -> Result<(), String> {
+        let _ = change;
+        Err(String::from("no Wi-Fi on this platform"))
+    }
+    /// Scan for Wi-Fi networks (it may take a few seconds): the strongest first,
+    /// one entry per name.
+    fn wifi_scan(&self) -> Result<Vec<WifiNetwork>, String> {
+        Err(String::from("no Wi-Fi on this platform"))
+    }
 }
 
 /// The registered platform: a leaked box holding the reference (a thin
@@ -175,7 +260,8 @@ pub(crate) mod testing {
     //! An in-memory platform for unit tests.
     use super::*;
     use alloc::collections::BTreeMap;
-    use alloc::string::{String, ToString};
+    use alloc::format;
+    use alloc::string::ToString;
     use core::sync::atomic::AtomicU32;
     use std::sync::Mutex;
 
@@ -191,6 +277,49 @@ pub(crate) mod testing {
         static STORAGE_FAILS: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
         /// The writes and erases of this key fail (see [`fail_storage_key`]).
         static FAILING_KEY: core::cell::RefCell<Option<String>> = const { core::cell::RefCell::new(None) };
+        /// The APDU trace of this thread's test (see [`with_trace`]); None: the platform has none.
+        static TRACE: core::cell::RefCell<Option<TraceState>> = const { core::cell::RefCell::new(None) };
+        /// The Wi-Fi of this thread's test and what its scans find (see [`with_wifi`]).
+        static WIFI: core::cell::RefCell<Option<(WifiState, Vec<WifiNetwork>)>> = const { core::cell::RefCell::new(None) };
+    }
+
+    /// The test platform has an APDU trace (starting as `state`) for this thread while it lives.
+    pub(crate) struct WithTrace;
+
+    impl Drop for WithTrace {
+        fn drop(&mut self) {
+            TRACE.with(|t| t.borrow_mut().take());
+        }
+    }
+
+    pub(crate) fn with_trace(state: TraceState) -> WithTrace {
+        TRACE.with(|t| *t.borrow_mut() = Some(state));
+        WithTrace
+    }
+
+    /// The test platform's APDU trace now.
+    pub(crate) fn trace() -> Option<TraceState> {
+        TRACE.with(|t| t.borrow().clone())
+    }
+
+    /// The test platform has Wi-Fi (starting as `state`; its scans find `found`) for this
+    /// thread while it lives.
+    pub(crate) struct WithWifi;
+
+    impl Drop for WithWifi {
+        fn drop(&mut self) {
+            WIFI.with(|w| w.borrow_mut().take());
+        }
+    }
+
+    pub(crate) fn with_wifi(state: WifiState, found: Vec<WifiNetwork>) -> WithWifi {
+        WIFI.with(|w| *w.borrow_mut() = Some((state, found)));
+        WithWifi
+    }
+
+    /// The test platform's Wi-Fi now.
+    pub(crate) fn wifi() -> Option<WifiState> {
+        WIFI.with(|w| w.borrow().as_ref().map(|(s, _)| s.clone()))
     }
 
     /// A key whose storage writes and erases fail for this thread while it lives.
@@ -281,6 +410,49 @@ pub(crate) mod testing {
             DeviceId { mac: [0x28, 0x84, 0x85, 0x86, 0x85, 0x58], unique_id: None }
         }
         fn log(&self, _level: Level, _args: fmt::Arguments<'_>) {}
+        fn trace_state(&self) -> Option<TraceState> {
+            trace()
+        }
+        fn trace_change(&self, change: TraceChange<'_>) -> Result<(), String> {
+            TRACE.with(|t| {
+                let mut t = t.borrow_mut();
+                let s = t.as_mut().ok_or_else(|| String::from("no trace"))?;
+                match change {
+                    TraceChange::Usb(on) => s.usb = on,
+                    TraceChange::Tcp(on) => s.tcp = on,
+                    TraceChange::Udp(None) => s.udp = None,
+                    TraceChange::Udp(Some(a)) if a.contains('.') => s.udp = Some(a.to_string()),
+                    TraceChange::Udp(Some(a)) => return Err(format!("'{a}': not <ip>[:<port>]")),
+                    TraceChange::Off => {
+                        s.usb = false;
+                        s.tcp = false;
+                        s.udp = None;
+                    }
+                }
+                Ok(())
+            })
+        }
+        fn wifi_state(&self) -> Option<WifiState> {
+            wifi()
+        }
+        fn wifi_change(&self, change: WifiChange<'_>) -> Result<(), String> {
+            WIFI.with(|w| {
+                let mut w = w.borrow_mut();
+                let (s, _) = w.as_mut().ok_or_else(|| String::from("no Wi-Fi"))?;
+                match change {
+                    WifiChange::On(on) => s.on = on,
+                    WifiChange::Network(None) => s.network = None,
+                    WifiChange::Network(Some((ssid, _))) => {
+                        s.network = Some(ssid.to_string());
+                        s.on = true;
+                    }
+                }
+                Ok(())
+            })
+        }
+        fn wifi_scan(&self) -> Result<Vec<WifiNetwork>, String> {
+            WIFI.with(|w| w.borrow().as_ref().map(|(_, found)| found.clone()).ok_or_else(|| String::from("no Wi-Fi")))
+        }
     }
 
     /// The test clock (milliseconds); tests run in parallel, so only move it forward.

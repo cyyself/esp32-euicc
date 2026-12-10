@@ -160,9 +160,11 @@ pub(super) fn text_string(s: &[u8], ucs2_display: bool) -> Vec<u8> {
 }
 
 /// The printable ASCII a terminal's text string (TS 102 223 8.15, the
-/// answer to GET INPUT) holds, at most `max_chars` characters; None if it
-/// holds anything else (a space, a character ASCII lacks, a broken coding).
-pub(super) fn decode_text(t: &[u8], max_chars: usize) -> Option<String> {
+/// answer to GET INPUT) holds, at most `max_chars` characters, spaces only if
+/// `spaces`; None if it holds anything else (a character ASCII lacks, a broken
+/// coding).
+pub(super) fn decode_text(t: &[u8], max_chars: usize, spaces: bool) -> Option<String> {
+    let lowest = if spaces { 0x20 } else { 0x21 };
     let (&dcs, v) = t.split_first()?;
     let mut out = String::new();
     let mut push = |c: u8| {
@@ -178,7 +180,7 @@ pub(super) fn decode_text(t: &[u8], max_chars: usize) -> Option<String> {
         }
         for unit in v.chunks_exact(2) {
             match unit {
-                [0, c @ 0x21..=0x7E] => push(*c)?,
+                [0, c @ 0x20..=0x7E] if *c >= lowest => push(*c)?,
                 _ => return None,
             }
         }
@@ -213,7 +215,7 @@ pub(super) fn decode_text(t: &[u8], max_chars: usize) -> Option<String> {
         let a = gsm_to_ascii(c, escaped);
         escaped = false;
         match a {
-            Some(a) if a != b' ' => push(a)?,
+            Some(a) if a >= lowest => push(a)?,
             _ => return None,
         }
     }

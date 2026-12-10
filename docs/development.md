@@ -37,7 +37,8 @@ crates/rjcvm/          the Java Card runtime of the rjcvm/ submodule as a crate 
 firmware/              the firmware (esp-idf-svc), sources shared by the chips (src/, build.rs):
                        ISO 7816 driver (iso7816.rs), the card task (card.rs), NVS platform,
                        console, TinyUSB CCID (usb_ccid.rs; usb_ccid_none.rs without USB OTG),
-                       NimBLE GATT server (ble.rs); src/idf/: the safe wrappers over the C
+                       NimBLE GATT server (ble.rs), the APDU trace (trace.rs; wifi_trace.rs
+                       with CONFIG_EUICC_WIFI_TRACE); src/idf/: the safe wrappers over the C
                        APIs (FreeRTOS, GPIO, UART, USB Serial/JTAG, NVS, eFuses, NimBLE,
                        TinyUSB), the only
                        `unsafe` code of the firmware (`#![deny(unsafe_code)]` elsewhere); the build options
@@ -47,17 +48,19 @@ firmware/              the firmware (esp-idf-svc), sources shared by the chips (
   esp32s3/ esp32c6/    a folder per chip: Cargo.toml (its ESP-IDF components), .cargo/config.toml
                        (Rust target, MCU), sdkconfig.defaults, Cargo.lock, target/
   esp32c3/             the RISC-V build for QEMU (Espressif's QEMU has no ESP32-C6)
-  env.sh mkimage.sh    the build environment; the flash images of a chip folder
-partitions.csv         the board's partition table (firmware/env.sh hands it to ESP-IDF)
+  env.sh mkimage.sh    the build environment; the flash images of a chip folder;
+  menuconfig.sh        ESP-IDF's menuconfig, the changes kept in <chip>/sdkconfig.defaults
+partitions-large-app.csv  the default partition table (CONFIG_EUICC_LAYOUT_LARGE_APP)
+partitions.csv         the standard (older) one; firmware/env.sh hands it to ESP-IDF
 host/                  Python around the core: pyeuicc.py (ctypes binding, port layer),
                        euicc_shell.py, ccid_twin.py, nble_shell.py, tests/
 certs/sgp26-v1.5/      GSMA SGP.26 v1.5 (2024 package) eUICC/EUM/CI test files
 tools/                 generators, lpac bridge, provisioning (euicc_prov.py, flash_euicc.py),
                        BLE clients (linklan_client.py, nble_client.py, bleapdu_client.py),
                        serial_pipe.py (a board's console on stdin/stdout, standard library
-                       only)
+                       only), trace_pcap.py (the console's APDU trace as a pcapng stream)
 docs/                  features, hardware (wiring, voltage levels), building, provisioning, usage,
-                       testing, javacard, javacard-diff, development (this file)
+                       testing, trace, javacard, javacard-diff, development (this file)
 rjcvm/                 git submodule (optional, not public yet): rjcvm, the Java Card
                        runtime, its API description (api/), its tools (cap2ijc.py,
                        jc_exp.py, api_probe.py, gen_api_tables.py) and docs

@@ -16,13 +16,14 @@ use euicc::apdu::Response;
 use euicc::card::console::CONSOLE_MAX;
 use euicc::platform::{Hex, Level};
 use euicc::transport::ccid::{self, Ccid};
-use euicc::transport::t0::{self, CommandData, DataFetch, Header, T0Card, T0Error, T0Io};
+use euicc::transport::t0::{self, CommandData, DataFetch, Exchange, Header, T0Card, T0Error, T0Io};
 use euicc::transport::Interface;
 use euicc::{Config, Euicc};
 
 use crate::idf::rtos::{self, TaskHandle, TaskSpec};
 use crate::iso7816::{self, HostWatch, Sim};
 use crate::platform::EspPlatform;
+use crate::trace::{self, Source};
 use crate::usb_ccid::{self, BusSession};
 use crate::{ble, console};
 
@@ -318,14 +319,21 @@ impl CardTask {
         match op {
             Op::Ccid { session, .. } if !session.is_current() => Err(Refused::StaleBusSession),
             Op::Ccid { message, .. } => {
-                Ok(self.ccid.process(&mut self.euicc, &message, usb_ccid::ANSWER_MAX).unwrap_or_default())
+                let answer = self.ccid.process(&mut self.euicc, &message, usb_ccid::ANSWER_MAX).unwrap_or_default();
+                trace_ccid(&message, &answer);
+                Ok(answer)
             }
             Op::Ble { capdu, max } => {
-                Ok(self.euicc.host_transceive(Interface::Ble, &capdu, max.min(RESPONSE_MAX)).unwrap_or_default())
+                let rapdu =
+                    self.euicc.host_transceive(Interface::Ble, &capdu, max.min(RESPONSE_MAX)).unwrap_or_default();
+                trace::host_apdu(Source::Ble, &capdu, &rapdu);
+                Ok(rapdu)
             }
             Op::BleReset => {
                 self.euicc.reset_host_interface(Interface::Ble);
-                Ok(self.euicc.atr().to_vec())
+                let atr = self.euicc.atr().to_vec();
+                trace::host_atr(Source::Ble, &atr);
+                Ok(atr)
             }
             // the core's console commands (id, prov, ble, stk, eid, aram): the reply,
             // empty if the line is not one of them
@@ -337,12 +345,17 @@ impl CardTask {
             // the console as terminal: only without a terminal session
             Op::Apdu(_) | Op::Reset | Op::Flush if iso7816::rst_high() => Err(Refused::TerminalSession),
             Op::Apdu(capdu) => {
-                Ok(t0::transceive(&mut self.euicc, &capdu, RESPONSE_MAX).map(|r| r.to_bytes()).unwrap_or_default())
+                let rapdu =
+                    t0::transceive(&mut self.euicc, &capdu, RESPONSE_MAX).map(|r| r.to_bytes()).unwrap_or_default();
+                trace::host_apdu(Source::Console, &capdu, &rapdu);
+                Ok(rapdu)
             }
             Op::Reset => {
                 self.euicc.set_terminal_active(true); // the console acts as terminal
                 self.euicc.card_reset();
-                Ok(self.euicc.atr().to_vec())
+                let atr = self.euicc.atr().to_vec();
+                trace::host_atr(Source::Console, &atr);
+                Ok(atr)
             }
             Op::Flush => {
                 self.euicc.flush();
@@ -397,6 +410,9 @@ fn log_task_status() {
 
 /// The core during a T=0 session, plus the idle work (host requests, storage).
 impl T0Card for CardTask {
+    fn trace(&mut self, exchange: Exchange<'_>) {
+        trace::exchange(exchange);
+    }
     fn t0_state(&mut self) -> &mut t0::State {
         self.euicc.t0_state()
     }
@@ -442,4 +458,24 @@ fn card_task(cfg: Config, platform: &'static EspPlatform) -> ! {
 pub(crate) fn start(cfg: Config, platform: &'static EspPlatform) {
     assert!(!RUNNING.swap(true, Ordering::AcqRel), "card::start called twice");
     rtos::spawn_task(&TASK, move || card_task(cfg, platform)).expect("card task");
+}
+
+/// The trace of a CCID exchange: an XfrBlock's APDU and the DataBlock's answer, or
+/// an IccPowerOn's ATR (CCID 6.1.1, 6.1.4, 6.2.1: a 10-byte header, the length at 1).
+fn trace_ccid(message: &[u8], answer: &[u8]) {
+    const POWER_ON: u8 = 0x62;
+    const XFR_BLOCK: u8 = 0x6F;
+    const DATA_BLOCK: u8 = 0x80;
+    let body = |m: &[u8]| -> Option<Vec<u8>> {
+        let len = u32::from_le_bytes(m.get(1..5)?.try_into().ok()?) as usize;
+        m.get(10..10 + len).map(<[u8]>::to_vec)
+    };
+    if !trace::enabled() || answer.first() != Some(&DATA_BLOCK) {
+        return;
+    }
+    match (message.first(), body(message), body(answer)) {
+        (Some(&XFR_BLOCK), Some(capdu), Some(rapdu)) => trace::host_apdu(Source::Usb, &capdu, &rapdu),
+        (Some(&POWER_ON), _, Some(atr)) => trace::host_atr(Source::Usb, &atr),
+        _ => {}
+    }
 }
