@@ -72,6 +72,9 @@ lpac profile download -s testsmdpplus1.example.com -m TS48v5_SAIP2.3_NoBERTLV
 lpac profile enable <ICCID>
 ```
 
+For a test eSIM with your own subscriber data, the demo page of [freersp](https://github.com/cyyself/freersp),
+<https://rsp.cyyself.name/demo>, makes one with the IMSI, Ki and OPc you enter.
+
 On Linux, libccid needs the board's VID/PID once (ESP32-S3)
 ([docs/usage.md](docs/usage.md#over-usb-built-in-ccid-reader)). Over Bluetooth,
 NekokoLPA2 finds the card as `BLE-eSIM-ESP32-…`; `ble` on the console shows the
