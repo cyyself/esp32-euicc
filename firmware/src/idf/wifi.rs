@@ -21,6 +21,24 @@ pub(crate) fn set_modem_sleep(on: bool) -> Result<(), EspError> {
     esp!(unsafe { sys::esp_wifi_set_ps(mode) })
 }
 
+/// The board's Wi-Fi station MAC address (derived from the base MAC: no driver needed).
+pub(crate) fn station_mac() -> Option<[u8; 6]> {
+    let mut mac = [0u8; 6];
+    // SAFETY: a 6-byte buffer, as the call writes for the station's MAC.
+    esp!(unsafe { sys::esp_read_mac(mac.as_mut_ptr(), sys::esp_mac_type_t_ESP_MAC_WIFI_STA) }).ok()?;
+    Some(mac)
+}
+
+/// The access point the station is connected to: its MAC address (BSSID) and the
+/// signal strength (dBm); None if it is not connected (or the driver does not run).
+pub(crate) fn access_point() -> Option<([u8; 6], i8)> {
+    let mut ap = sys::wifi_ap_record_t::default();
+    // SAFETY: the driver fills the record; it answers an error, not touching it, if the
+    // station is not connected or the driver is not started.
+    esp!(unsafe { sys::esp_wifi_sta_get_ap_info(&mut ap) }).ok()?;
+    Some((ap.bssid, ap.rssi))
+}
+
 /// The radio, for a start of the Wi-Fi driver (a start that fails drops it, so it is
 /// made again for the next one).
 pub(crate) fn modem() -> Modem<'static> {

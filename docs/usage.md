@@ -264,7 +264,8 @@ ESP32 eUICC
         Lend this card: off  GET INPUT: the boards that may use this card (addresses,
                        networks; "relay serve"); nothing: none
     Wi-Fi              (Wi-Fi builds) title "Wi-Fi: on" or "Wi-Fi: off"
-      Show Wi-Fi status  on/off, the network, the board's address
+      Show Wi-Fi status  on/off, the network, the board's address and MAC, the access
+                       point's MAC (BSSID) and signal strength
       Turn Wi-Fi on / off
       Search networks  a scan (a few seconds), then the networks, the strongest
                        first; choosing one joins it (its password: GET INPUT;

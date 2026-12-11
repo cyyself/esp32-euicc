@@ -310,7 +310,13 @@ fn debug_menu() {
         WifiNetwork { ssid: "Home".into(), rssi: -50, open: false },
         WifiNetwork { ssid: "Cafe".into(), rssi: -70, open: true },
     ];
-    let _w = with_wifi(WifiState { link: "off".into(), ..Default::default() }, found);
+    let wifi_state = WifiState {
+        link: "off".into(),
+        mac: Some([0xc8, 0xda, 0x29, 0x0b, 0x91, 0xf8]),
+        ap: Some(([0xb8, 0x60, 0x61, 0x74, 0xd3, 0xd2], -51)),
+        ..Default::default()
+    };
+    let _w = with_wifi(wifi_state, found);
     let mut e = boot(crate::StkMenu::PROFILES, false);
     assert!(!has(&main_menu(&mut e), "Debug"));
     let mut e = boot(crate::StkMenu::PROFILES | crate::StkMenu::DEBUG, false);
@@ -366,6 +372,8 @@ fn debug_menu() {
     // Wi-Fi on; a scan: the open network is joined at once, the other one asks for its password
     let shown = open(&mut e, &[2, 2]);
     assert!(has(&shown, "Wi-Fi: on") && wifi().unwrap().on);
+    assert!(has(&shown, "AP: b8:60:61:74:d3:d2, -51 dBm"), "{}", hex::encode(&shown));
+    assert!(has(&shown, "This board: c8:da:29:0b:91:f8"), "{}", hex::encode(&shown));
     answer(&mut e, &shown, None);
     let networks = open(&mut e, &[2, 3]);
     assert!(has(&networks, "Home -50 dBm") && has(&networks, "Cafe -70 dBm open"), "{}", hex::encode(&networks));

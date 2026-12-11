@@ -110,7 +110,8 @@ wifi <ssid> [<password>]    the network to join (no password: an open one); Wi-F
 wifi "<ssid>" [<password>]  an SSID with spaces, in double quotes
 wifi on | wifi off          Wi-Fi on or off (kept across restarts)
 wifi forget                 no network
-wifi                        the state: on/off, the network, the board's address
+wifi                        the state: on/off, the network, the board's address and MAC,
+                            the access point's MAC (BSSID) and signal strength
 trace tcp on                a TCP server on port 4729: a pcapng stream to the last client
 trace allow <a>[/<n>],...   only these TCP clients (addresses, networks; trace allow off: any)
 trace udp <pc-ip>[:<port>]  GSMTAP datagrams to that IPv4 address (port 4729 by default)

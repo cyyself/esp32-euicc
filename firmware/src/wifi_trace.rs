@@ -690,7 +690,13 @@ pub(crate) fn scan(give_up: &dyn Fn() -> bool) -> Result<Vec<WifiNetwork>, Strin
 
 /// The Wi-Fi's state (the SIM Toolkit menu).
 pub(crate) fn state() -> WifiState {
-    WifiState { on: wanted(), network: network().map(|(ssid, _)| ssid), link: link() }
+    WifiState {
+        on: wanted(),
+        network: network().map(|(ssid, _)| ssid),
+        link: link(),
+        mac: idf_wifi::station_mac(),
+        ap: idf_wifi::access_point(),
+    }
 }
 
 /// A change of the SIM Toolkit menu's.
@@ -711,6 +717,9 @@ pub(crate) fn status() {
         client.as_deref().unwrap_or("-"),
         allowlist().as_deref().unwrap_or("any")
     );
+    let mac = |m: [u8; 6]| m.map(|b| format!("{b:02x}")).join(":");
+    let ap = idf_wifi::access_point().map_or("-".into(), |(bssid, rssi)| format!("{}, {rssi} dBm", mac(bssid)));
+    outln!("wifi: AP {ap}; this board {}", idf_wifi::station_mac().map_or("-".into(), mac));
 }
 
 /// The SSID and password of "wifi <ssid> [<password>]": an SSID with spaces goes in

@@ -109,6 +109,10 @@ pub struct WifiState {
     pub network: Option<String>,
     /// The link as it is shown: the board's address, or why it has none.
     pub link: String,
+    /// The board's own Wi-Fi (station) MAC address.
+    pub mac: Option<[u8; 6]>,
+    /// The access point joined: its MAC address (BSSID) and the signal strength (dBm).
+    pub ap: Option<([u8; 6], i8)>,
 }
 
 /// A change of the Wi-Fi that the SIM Toolkit menu asks for.

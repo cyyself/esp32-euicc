@@ -24,7 +24,8 @@
 //!                         menu has the item that turns it off ([`relayed`])
 //!       Card speed: ...   the SIM contacts' bit rate, F and D, the clock, and the fastest
 //!                         the card offers (a platform that knows them)
-//!       Wi-Fi             its state, on/off, search networks (SELECT ITEM of the
+//!       Wi-Fi             its state (the network, the board's address and MAC, the
+//!                         access point's MAC and signal strength), on/off, search networks (SELECT ITEM of the
 //!                         scan, then the password: GET INPUT), enter a network
 //!                         (GET INPUT of name and password), forget it
 //! ```
@@ -271,6 +272,12 @@ impl BluetoothMenu {
             _ => None,
         }
     }
+}
+
+/// A MAC address as shown: "c8:da:29:0b:91:f8".
+fn mac_text(mac: &[u8; 6]) -> String {
+    let parts: Vec<String> = mac.iter().map(|b| format!("{b:02x}")).collect();
+    parts.join(":")
 }
 
 /// A bit rate as shown: "12.9 kbit/s".
@@ -1339,6 +1346,12 @@ impl Euicc {
         );
         if !w.link.is_empty() {
             t.push_str(&format!("\n{}", w.link));
+        }
+        if let Some((bssid, rssi)) = w.ap {
+            t.push_str(&format!("\nAP: {}, {rssi} dBm", mac_text(&bssid)));
+        }
+        if let Some(mac) = w.mac {
+            t.push_str(&format!("\nThis board: {}", mac_text(&mac)));
         }
         truncate(&mut t, TRACE_TEXT_MAX);
         self.show_message(&t);
