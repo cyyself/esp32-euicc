@@ -160,6 +160,24 @@ pub enum RelayChange<'a> {
     LendTo(Option<&'a str>),
 }
 
+/// The speed of the SIM contacts' session, as the SIM Toolkit menu shows it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ContactsSpeed {
+    /// The terminal's clock (Hz).
+    pub clk_hz: u32,
+    /// The clock rate conversion integer F and the baud rate adjustment integer D of
+    /// the session (ISO/IEC 7816-3 7.1: F = 372, D = 1 unless a PPS changed them).
+    pub f: u16,
+    pub d: u8,
+}
+
+impl ContactsSpeed {
+    /// The bit rate: the clock * D / F.
+    pub fn bits_per_second(&self) -> u32 {
+        (u64::from(self.clk_hz) * u64::from(self.d) / u64::from(self.f.max(1))) as u32
+    }
+}
+
 /// The services the core needs from the platform it runs on.
 ///
 /// The core is single-threaded: the firmware serialises every call into it
@@ -210,6 +228,11 @@ pub trait Platform: Sync {
     /// one entry per name.
     fn wifi_scan(&self) -> Result<Vec<WifiNetwork>, String> {
         Err(String::from("no Wi-Fi on this platform"))
+    }
+    /// The speed of the session on the SIM contacts; None (the default): the platform
+    /// does not know it.
+    fn contacts_speed(&self) -> Option<ContactsSpeed> {
+        None
     }
     /// The relay's state; None (the default): the platform has no relay.
     fn relay_state(&self) -> Option<RelayState> {
@@ -322,6 +345,8 @@ pub(crate) mod testing {
         static TRACE: core::cell::RefCell<Option<TraceState>> = const { core::cell::RefCell::new(None) };
         /// The Wi-Fi of this thread's test and what its scans find (see [`with_wifi`]).
         static WIFI: core::cell::RefCell<Option<(WifiState, Vec<WifiNetwork>)>> = const { core::cell::RefCell::new(None) };
+        /// The SIM contacts' speed of this thread's test.
+        static SPEED: core::cell::Cell<Option<ContactsSpeed>> = const { core::cell::Cell::new(None) };
         /// The relay of this thread's test (see [`with_relay`]).
         static RELAY: core::cell::RefCell<Option<RelayState>> = const { core::cell::RefCell::new(None) };
     }
@@ -363,6 +388,11 @@ pub(crate) mod testing {
     /// The test platform's Wi-Fi now.
     pub(crate) fn wifi() -> Option<WifiState> {
         WIFI.with(|w| w.borrow().as_ref().map(|(s, _)| s.clone()))
+    }
+
+    /// The test platform's SIM contacts run at `speed` for this thread (None: unknown).
+    pub(crate) fn set_speed(speed: Option<ContactsSpeed>) {
+        SPEED.with(|s| s.set(speed));
     }
 
     /// The test platform has a relay (starting as `state`) for this thread while it lives.
@@ -520,6 +550,9 @@ pub(crate) mod testing {
         }
         fn relay_state(&self) -> Option<RelayState> {
             relay()
+        }
+        fn contacts_speed(&self) -> Option<ContactsSpeed> {
+            SPEED.with(|s| s.get())
         }
         fn relay_change(&self, change: RelayChange<'_>) -> Result<(), String> {
             RELAY.with(|r| {

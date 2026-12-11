@@ -157,6 +157,12 @@ impl Platform for EspPlatform {
         crate::trace::change(change)
     }
 
+    fn contacts_speed(&self) -> Option<euicc::platform::ContactsSpeed> {
+        let clk_hz = crate::iso7816::clk_hz();
+        let (f, d) = crate::iso7816::rate();
+        (clk_hz != 0).then_some(euicc::platform::ContactsSpeed { clk_hz, f, d })
+    }
+
     #[cfg(esp_idf_euicc_iso7816_relay)]
     fn relay_state(&self) -> Option<euicc::platform::RelayState> {
         Some(crate::iso7816_relay::state())

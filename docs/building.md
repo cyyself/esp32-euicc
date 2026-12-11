@@ -178,7 +178,7 @@ any setting (`CONFIG_SPIRAM_IGNORE_NOTFOUND`).
 The console (UART0 at 115200 baud; on the ESP32-C6 its USB port) echoes what is
 typed (backspace and Ctrl-C work; `echo off` until the next restart), and `help`
 lists the commands. It accepts:
-* `status` (profiles, CLK, internal RAM and PSRAM), `eid`, `selftest`,
+* `status` (profiles, CLK and the speed F D, internal RAM and PSRAM), `eid`, `selftest`,
   `factory-reset`, `log <0-3>` and `aram [<sha1,...>|-]`;
 * `id`, `prov ...` and `ble ...` (see [provisioning.md](provisioning.md));
 * `apdu <hex>` / `cardreset` / `flush` for scripted APDU access while no

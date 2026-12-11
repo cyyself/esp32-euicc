@@ -591,6 +591,12 @@ pub fn transceive<C: T0Card + ?Sized>(card: &mut C, capdu: &[u8], max: usize) ->
 
 // ------------------------------------------------------------- byte level
 
+/// F and D of a TA1 (or PPS1): the fastest speed a card offers; None if reserved.
+pub fn rate_of_ta1(ta1: u8) -> Option<(u16, u8)> {
+    let (f, d) = (FI[usize::from(ta1 >> 4)], DI[usize::from(ta1 & 0x0F)]);
+    (f != 0 && d != 0).then_some((f, d))
+}
+
 /// F and D of PPS1 if the card offers them (TA1 of its ATR).
 fn pps1_rate(ta1: u8, pps1: u8) -> Option<(u16, u8)> {
     let (fi, di) = (usize::from(pps1 >> 4), usize::from(pps1 & 0x0F));

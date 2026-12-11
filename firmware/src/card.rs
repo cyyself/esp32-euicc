@@ -435,8 +435,10 @@ fn log_task_status() {
     let ram = rtos::internal_ram();
     log::info!(
         target: "iso7816",
-        "CLK {} Hz, RST={}; internal RAM: {} free, {} largest block, {} lowest ever; PSRAM: {} free",
+        "CLK {} Hz, F={} D={}, RST={}; internal RAM: {} free, {} largest block, {} lowest ever; PSRAM: {} free",
         iso7816::clk_hz(),
+        iso7816::rate().0,
+        iso7816::rate().1,
         u8::from(iso7816::rst_high()),
         ram.free,
         ram.largest_block,

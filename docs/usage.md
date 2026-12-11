@@ -245,6 +245,8 @@ ESP32 eUICC
                        most 4) or off (at least one stays); a protocol without
                        a password is turned on with a warning
   Debug                only with CONFIG_EUICC_STK_DEBUG_MENU (trace.md)
+    Card speed: 12.9 kbit/s  the SIM contacts' bit rate; chosen: F and D, the phone's
+                       clock, and the fastest the card offers (TA1)
     Trace              the APDU trace
       Show trace status  the sinks and the counts
       Turn USB trace on / off

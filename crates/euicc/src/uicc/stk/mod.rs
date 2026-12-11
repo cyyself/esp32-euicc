@@ -22,6 +22,8 @@
 //!                         (GET INPUT), the boards this card is lent to (GET INPUT); while
 //!                         the phone uses the other card, that card's
 //!                         menu has the item that turns it off ([`relayed`])
+//!       Card speed: ...   the SIM contacts' bit rate, F and D, the clock, and the fastest
+//!                         the card offers (a platform that knows them)
 //!       Wi-Fi             its state, on/off, search networks (SELECT ITEM of the
 //!                         scan, then the password: GET INPUT), enter a network
 //!                         (GET INPUT of name and password), forget it
@@ -145,6 +147,8 @@ enum DebugMenu {
     Trace = 1,
     /// the Wi-Fi menu
     Wifi = 2,
+    /// the speed of the SIM contacts
+    Speed = 3,
 }
 
 /// The trace menu (SELECT ITEM): its items, by item identifier.
@@ -267,6 +271,11 @@ impl BluetoothMenu {
             _ => None,
         }
     }
+}
+
+/// A bit rate as shown: "12.9 kbit/s".
+fn kbits(bits_per_second: u32) -> String {
+    format!("{}.{} kbit/s", bits_per_second / 1000, bits_per_second / 100 % 10)
 }
 
 /// The transmit power menu: item 1 is the default, the radio's levels follow.
@@ -1050,7 +1059,8 @@ impl Euicc {
     /// The menu has "Debug": the build asks for it and the platform has an APDU
     /// trace or Wi-Fi.
     fn has_debug_menu(&self) -> bool {
-        self.cfg.stk_menu.contains(StkMenu::DEBUG) && (plat().trace_state().is_some() || plat().wifi_state().is_some())
+        self.cfg.stk_menu.contains(StkMenu::DEBUG)
+            && (plat().trace_state().is_some() || plat().wifi_state().is_some() || plat().contacts_speed().is_some())
     }
 
     /// SELECT ITEM of the debug menu: the trace's and the Wi-Fi's.
@@ -1063,11 +1073,41 @@ impl Euicc {
         if plat().wifi_state().is_some() {
             c.item(DebugMenu::Wifi as u8, b"Wi-Fi", ALPHA_MAX);
         }
+        if let Some(s) = plat().contacts_speed() {
+            let speed = format!("Card speed: {}", kbits(s.bits_per_second()));
+            c.item(DebugMenu::Speed as u8, speed.as_bytes(), ALPHA_MAX);
+        }
         self.send_card_command(&c, Dialog::Debug);
+    }
+
+    /// DISPLAY TEXT of the SIM contacts' speed: the session's, and the fastest the card
+    /// offers (TA1 of its ATR; the phone chooses with a PPS).
+    fn show_speed(&mut self) {
+        let Some(s) = plat().contacts_speed() else { return };
+        let mut t = format!(
+            "Card speed: {}\nF={} D={}, clock {}.{:02} MHz",
+            kbits(s.bits_per_second()),
+            s.f,
+            s.d,
+            s.clk_hz / 1_000_000,
+            s.clk_hz / 10_000 % 100
+        );
+        if let Some((f, d)) = crate::transport::t0::rate_of_ta1(self.cfg.ta1) {
+            let fastest = crate::platform::ContactsSpeed { clk_hz: s.clk_hz, f, d };
+            if (f, d) != (s.f, s.d) {
+                t.push_str(&format!("\nThe card offers up to F={f} D={d} ({})", kbits(fastest.bits_per_second())));
+            } else {
+                t.push_str("\nThe fastest the card offers");
+            }
+        }
+        self.show_message(&t);
     }
 
     /// The debug menu's item chosen.
     fn debug_chosen(&mut self, item: u8) {
+        if item == DebugMenu::Speed as u8 {
+            return self.show_speed(); // (nothing if the platform does not know it)
+        }
         if item == DebugMenu::Trace as u8 && plat().trace_state().is_some() {
             self.trace_menu();
         } else if item == DebugMenu::Wifi as u8 && plat().wifi_state().is_some() {

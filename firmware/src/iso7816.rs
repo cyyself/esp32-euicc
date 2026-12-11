@@ -170,6 +170,15 @@ static NULL_TIMER: Mutex<Option<EspTimer<'static>>> = Mutex::new(None);
 static CLK_HZ: AtomicU32 = AtomicU32::new(0);
 
 /// The CLK frequency measured at the last activation (0: none yet).
+/// F and D of the session (F << 8 | D), for "status" and the SIM Toolkit menu.
+static RATE: AtomicU32 = AtomicU32::new((372 << 8) | 1);
+
+/// F and D of the session on the contacts.
+pub(crate) fn rate() -> (u16, u8) {
+    let r = RATE.load(Ordering::Relaxed);
+    ((r >> 8) as u16, r as u8)
+}
+
 pub(crate) fn clk_hz() -> u32 {
     CLK_HZ.load(Ordering::Relaxed)
 }
@@ -397,6 +406,7 @@ impl Sim {
         let period = u32::try_from(self.null_period_us()).unwrap_or(u32::MAX);
         SHARED.null_period_us.store(period, Ordering::Relaxed);
         self.uart.set_baudrate(self.rate.baud(self.clk_hz));
+        RATE.store((u32::from(self.rate.f) << 8) | u32::from(self.rate.d), Ordering::Relaxed);
     }
 
     /// A new session: F = 372, D = 1 at the measured clock, the input flushed.

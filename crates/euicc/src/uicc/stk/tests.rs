@@ -526,3 +526,36 @@ fn menu_without_terminal_profile() {
     // the profiles (SELECT ITEM), or that there are none (DISPLAY TEXT): not the menu again
     assert!([0x24, 0x21].contains(&menu[details + 3]), "{}", hex::encode(&menu));
 }
+
+/// Debug shows the SIM contacts' speed, and the fastest the card offers.
+#[test]
+fn speed_in_debug_menu() {
+    use crate::platform::testing::set_speed;
+    use crate::platform::ContactsSpeed;
+    use crate::uicc::ota::tests::{boot, erase_all, locks};
+    let _l = locks();
+    erase_all();
+    let x = |e: &mut Euicc, c: &str| e.process_command(&hex::decode(c).unwrap(), 300);
+    let has = |command: &[u8], text: &str| {
+        let ucs2: Vec<u8> = text.bytes().flat_map(|c| [0, c]).collect();
+        hex::encode(command).contains(&hex::encode(text)) || hex::encode(command).contains(&hex::encode(ucs2))
+    };
+    set_speed(Some(ContactsSpeed { clk_hz: 4_800_000, f: 372, d: 1 }));
+    let mut e = boot(crate::StkMenu::PROFILES | crate::StkMenu::DEBUG, false);
+    e.card_reset();
+    x(&mut e, "801000000AFFFFFFFF7F9F00DFFF00");
+    let menu = x(&mut e, "8012000000").data;
+    assert!(has(&menu, "Debug"), "{}", hex::encode(&menu));
+    x(&mut e, "801400000C810301250082028281830100");
+    assert_eq!(x(&mut e, "80C2000009D30782020181900104").sw.sw1(), 0x91);
+    let debug = x(&mut e, "8012000000").data;
+    assert!(has(&debug, "Card speed: 12.9 kbit/s"), "{}", hex::encode(&debug));
+    let at = if debug[1] == 0x81 { 3 } else { 2 };
+    let details = hex::encode(&debug[at..at + 5]);
+    let r = x(&mut e, &format!("801400000F{details}82028281830100900103"));
+    assert_eq!(r.sw.sw1(), 0x91);
+    let shown = x(&mut e, "8012000000").data;
+    assert!(has(&shown, "F=372 D=1, clock 4.80 MHz"), "{}", hex::encode(&shown));
+    assert!(has(&shown, "The card offers up to F=512 D=32 (300.0 kbit/s)"), "{}", hex::encode(&shown));
+    set_speed(None);
+}
