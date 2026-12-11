@@ -6,7 +6,9 @@ phone uses the SIM:
 * **the SIM contacts**: the T=0 exchanges as they go over the line (the ATR, a
   PPS, and each command with its data and status word; procedure bytes left out);
 * **the host interfaces**: each APDU and its response over USB (CCID), BLE and
-  the console's `apdu` / `cardreset`.
+  the console's `apdu` / `cardreset`;
+* **the [relay](#relay)**: the phone uses another card through the board: a virtual
+  eUICC, another esp32-euicc, or another ISO 7816 chip.
 
 Wireshark decodes the trace without plugins: its "GSM SIM" dissector names the commands and files
 (`SELECT File EF.IMSI`, `READ BINARY`, `AUTHENTICATE`), decodes SIM Toolkit
@@ -28,6 +30,7 @@ packets carry the time the exchange ended (so Wireshark's `gsm_sim.response_time
 | `10.0.1.1` → `10.0.1.2` | the USB host |
 | `10.0.2.1` → `10.0.2.2` | the BLE app |
 | `10.0.3.1` → `10.0.3.2` | the console's `apdu` / `cardreset` |
+| `10.0.4.1` → `10.0.4.2` | another board's phone ([relay serve](#a-board-lends-its-own-card)) |
 
 With *View → Name Resolution → Resolve Network Addresses* they read `phone → card`,
 `card → phone`, `usb-host`, `ble-app`, `console` (the capture names them). Filter one
@@ -61,7 +64,7 @@ T:12 8123456 0 0 00B0000009 9894103254769810329000
 ```
 
 (the bytes as hex, `-` for none; the source 0 the SIM contacts, 1 USB, 2 BLE, 3 the
-console; the sub-type 0 an APDU, 1 the ATR, 2 and 3 a PPS request and answer; "+" a
+console, 4 the relay; the sub-type 0 an APDU, 1 the ATR, 2 and 3 a PPS request and answer; "+" a
 response cut), and `tools/trace_pcap.py` turns them into the pcapng stream above (it
 also finds a record written after the start of a command being typed on the console):
 
@@ -143,3 +146,127 @@ is up. TCP delivers every record it is given; a client that stalls for half a
 second is dropped. Over UDP the network itself may lose records (the frame numbers
 show it), and the datagrams are GSMTAP alone: no comment says which bytes went
 which way (Wireshark's GSM SIM dissector still decodes them).
+
+## Relay
+
+The phone uses another card through the board, over Wi-Fi, and the trace shows what the
+two say to each other. The card is one of three:
+
+* **a virtual eUICC**: this repository's eUICC core running on a computer (the host
+  build the tests use, `iso7816_relay.py --virtual`), to test a change of the core with a
+  phone without flashing the board, with the core's log on the terminal and a debugger
+  at hand;
+* **another esp32-euicc**: its eUICC, which it lends
+  ([below](#a-board-lends-its-own-card)), to use a board's profiles from a phone in
+  another board;
+* **another ISO 7816 chip** in a card reader of a computer (`iso7816_relay.py --reader`), to
+  trace how a phone talks to it.
+
+```
+phone -- SIM contacts --> board -+-- Wi-Fi, TCP --> computer: iso7816_relay.py --> virtual eUICC
+                           |     |                                              or a card in a PC/SC reader
+                           |     +-- Wi-Fi, TCP --> another esp32-euicc ("relay serve")
+                           +--> the trace (USB, TCP or UDP) --> Wireshark
+```
+
+It is a debug feature, off by default. Add to the Wi-Fi build above:
+
+```
+CONFIG_EUICC_ISO7816_RELAY=y
+CONFIG_EUICC_STK_DEBUG_MENU=y       # to switch it on the phone
+```
+
+**On the computer**, `tools/iso7816_relay.py` (Python's standard library only) gives the
+board the card:
+
+```sh
+cargo +stable build -p euicc-host --release              # a virtual eUICC: the core
+tools/iso7816_relay.py --virtual /tmp/euicc --allow 192.168.1.20
+
+tools/iso7816_relay.py --list                                # or a reader: the readers, the ATR of each card
+tools/iso7816_relay.py --reader AK9563 --allow 192.168.1.20   # this reader's card, to this board
+```
+
+`--reader` is a part of the reader's name (not needed with one reader), `--allow` the
+board's address (`--allow-any`: every computer that reaches the port), `--port` the port
+(7816 by default). It prints each command's header, status word and time, with `-v` the
+data too. A reader needs pcsc-lite (Debian: `pcscd`), and its card is used exclusively.
+Over SSH `pcscd` may refuse a user without a local session: use `sudo`.
+
+`-o` writes the trace on the computer, so the board's is not needed: pcapng to a file, or
+with `-` to Wireshark. It shows what the card itself gets and answers, without the item
+the board adds to its menu, and each command and answer has its own time (Wireshark's
+`gsm_sim.response_time` is how long the card took). The phone's PPS stays with the board.
+
+```sh
+tools/iso7816_relay.py --reader AK9563 --allow 192.168.1.20 -o - | wireshark -k -i -
+# the reader on another machine (with trace_pcap.py beside the script):
+ssh pc sudo python3 iso7816_relay.py --reader AK9563 --allow 192.168.1.20 -o - | wireshark -k -i -
+```
+
+`--virtual` keeps the virtual card's storage in the directory given, the same as
+`--state` of `tools/lpac_bridge.py`, which can download profiles into it (not while
+`iso7816_relay.py` runs). `EUICC_LOG=3` shows the core's debug log. After a change, build the
+library and start `iso7816_relay.py` again: the board connects again, and the phone's next
+card reset runs the new core.
+
+**On the board's console:**
+
+```
+relay <ip>[:<port>]     the computer (port 7816 by default), and the relay on
+relay on | relay off    kept across restarts
+relay forget            no computer
+relay                   the state: the connection, whose the phone's session is
+```
+
+or on the phone, with the debug menu: SIM Toolkit → Debug → Trace → Relay. While the phone
+uses the other card it shows that card's toolkit menu instead, with an item the board
+adds, **Use the board's eUICC**, which turns the relay off (a card without a menu gets
+one with this item).
+
+* **When the phone changes:** a card session, from one card reset to the next, is the
+  other card's if the relay is connected when it starts, else the board's eUICC's. When
+  the relay connects, and when it is turned off, the board asks the phone to reset the
+  card (REFRESH, once a toolkit menu open on it is closed), which the phone fetches at
+  its next command, often a poll some 30 seconds later. If it does not (or, to go back,
+  in a build without the debug menu), restart the phone.
+* **What the board's trace shows:** each command and answer as they are, `61xx` and `6Cxx`
+  included, but for three things. A session starts with two ATRs, the board's (which
+  the phone got, with the board's speed) and then the other card's. In a debug-menu
+  build the card's SET UP MENU has the added item, and no item icons or text
+  attributes. And the times include the way to the computer and back.
+* **Command data:** T=0 does not say whether a command has data. The board knows the
+  commands of ISO 7816-4, TS 102 221 and GlobalPlatform, and takes any other with a P3
+  other than 0 as one with data.
+* **Failures:** if the computer, the link or the card fails during a command, the later
+  commands of the session get `6F00` until the phone resets the card (restart it). No
+  command is sent twice, as the first may have run. A connection lost between two
+  commands is made again, and the session goes on if the card was not reset meanwhile.
+  While the card cannot be used (one taken out of the reader), the phone's new sessions
+  are the board's eUICC's.
+* **The board's eUICC** stays usable over USB and Bluetooth meanwhile.
+
+### A board lends its own card
+
+A board can also be the other end, in place of the computer: its eUICC is then the card
+of a phone in another board. On the console of the board that lends it:
+
+```
+relay serve <a>[/<n>],...   lend this card to these boards (addresses, networks), on port 7816
+relay serve off             kept across restarts, as the list is
+```
+
+or in its SIM Toolkit menu, Debug → Trace → Relay → Lend this card; and on the other one
+`relay <address of the first>`. One board at a time uses the card,
+and only while no phone uses it through the lending board's own SIM contacts: while the
+slot is empty, or its phone is itself relayed to another card. When that changes, the
+other phone's next session is its own board's eUICC again. Its commands are in the
+lending board's trace as `10.0.4.1` → `10.0.4.2` ("relay").
+
+### Security
+
+The connection is neither encrypted nor authenticated. Anyone on the way
+can read what the phone and the card exchange, PINs and authentication results included,
+and a computer that `--allow` names can use the card. The same goes for a board that lends
+its card: its client has all the rights of a phone, so it can use and change the profiles.
+Use it on a network you trust, and allow the one board only.

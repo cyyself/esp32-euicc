@@ -253,6 +253,14 @@ ESP32 eUICC
                        ("192.168.1.0/24,10.0.0.5"); nothing: any
       UDP trace: off   GET INPUT: the PC's IPv4 address, "<ip>[:<port>]"; nothing: off
       Turn all traces off
+      Relay: off       (builds with CONFIG_EUICC_ISO7816_RELAY) the phone uses the card of
+                       a computer: a card in its reader, or the core
+        Show relay status  on/off, the computer's address, the connection
+        Turn relay on / off  without an address: GET INPUT of it
+        Address: none  GET INPUT: the computer's IPv4 address, "<ip>[:<port>]", and
+                       the relay on; nothing: none, and off
+        Lend this card: off  GET INPUT: the boards that may use this card (addresses,
+                       networks; "relay serve"); nothing: none
     Wi-Fi              (Wi-Fi builds) title "Wi-Fi: on" or "Wi-Fi: off"
       Show Wi-Fi status  on/off, the network, the board's address
       Turn Wi-Fi on / off
@@ -276,8 +284,8 @@ ESP32 eUICC
   open connection at once.
 * **Debug** is off by default (`CONFIG_EUICC_STK_DEBUG_MENU`): whoever holds
   the phone could send the card's traffic, PINs and authentication data
-  included, to a network of their choice. It sets what the console's `trace` and
-  `wifi` set ([trace.md](trace.md)); the items that take text need a phone with
+  included, to a network of their choice, or have the phone use another SIM. It sets
+  what the console's `trace`, `wifi` and `relay` set ([trace.md](trace.md)); the items that take text need a phone with
   GET INPUT. While the Wi-Fi scan runs the phone waits (the card sends NULL
   procedure bytes).
 * **Bluetooth off** stops advertising and drops a connected client. It is stored,

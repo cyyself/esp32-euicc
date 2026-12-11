@@ -112,7 +112,7 @@ fn commands() {
     assert_eq!(MainMenu::from_id(3), Some(MainMenu::Toolkit));
     assert_eq!(BluetoothMenu::from_id(7), None);
     assert_eq!(MainMenu::from_id(4), Some(MainMenu::Debug));
-    assert_eq!((TraceMenu::from_id(6), TraceMenu::from_id(7)), (Some(TraceMenu::Allow), None));
+    assert_eq!((TraceMenu::from_id(7), TraceMenu::from_id(8)), (Some(TraceMenu::Relay), None));
     assert_eq!((WifiMenu::from_id(5), WifiMenu::from_id(6)), (Some(WifiMenu::Forget), None));
 }
 
@@ -412,4 +412,117 @@ fn debug_menu() {
     assert!(wifi().unwrap().network.is_none());
     answer(&mut e, &shown, None);
     erase_all();
+}
+
+/// Debug -> Trace -> Relay: turned on with no address it asks for one, which turns it on;
+/// then off and on again with the address kept.
+#[test]
+fn relay_menu() {
+    use crate::platform::testing::{relay, with_relay, with_trace};
+    use crate::platform::{RelayState, TraceState};
+    use crate::uicc::ota::tests::{boot, erase_all, locks};
+    let _l = locks();
+    erase_all();
+    let x = |e: &mut Euicc, c: &str| e.process_command(&hex::decode(c).unwrap(), 300);
+    let details = |command: &[u8]| {
+        let at = if command[1] == 0x81 { 3 } else { 2 };
+        hex::encode(&command[at..at + 5])
+    };
+    let has = |command: &[u8], text: &str| {
+        let ucs2: Vec<u8> = text.bytes().flat_map(|c| [0, c]).collect();
+        hex::encode(command).contains(&hex::encode(text)) || hex::encode(command).contains(&hex::encode(ucs2))
+    };
+    // the TERMINAL RESPONSE to `command` with `rest` (an item, a text): the next command
+    let answer = |e: &mut Euicc, command: &[u8], rest: &str| {
+        let body = format!("{}82028281830100{rest}", details(command));
+        let r = x(e, &format!("80140000{:02X}{body}", body.len() / 2));
+        if r.sw.sw1() == 0x91 {
+            x(e, "8012000000").data
+        } else {
+            Vec::new()
+        }
+    };
+    let start = |e: &mut Euicc, profile: &str| {
+        e.card_reset();
+        x(e, &format!("801000000A{profile}"));
+        let menu = x(e, "8012000000").data;
+        answer(e, &menu, "");
+        menu
+    };
+    let open = |e: &mut Euicc| {
+        assert_eq!(x(e, "80C2000009D30782020181900104").sw.sw1(), 0x91, "the debug menu");
+        let debug = x(e, "8012000000").data;
+        let trace = answer(e, &debug, "900101");
+        let on = relay().unwrap().on;
+        assert!(has(&trace, if on { "Relay: on" } else { "Relay: off" }), "{}", hex::encode(&trace));
+        answer(e, &trace, "900107")
+    };
+    let _t = with_trace(TraceState::default());
+    let _r = with_relay(RelayState::default());
+    let mut e = boot(crate::StkMenu::PROFILES | crate::StkMenu::DEBUG, false);
+    assert!(has(&start(&mut e, "FFFFFFFF7F9F00DFFF00"), "Debug"));
+    let menu = open(&mut e);
+    assert!(has(&menu, "Turn relay on") && has(&menu, "Address: none"), "{}", hex::encode(&menu));
+    let input = answer(&mut e, &menu, "900102");
+    assert!(has(&input, "Computer with the SIM"), "{}", hex::encode(&input));
+    let address = format!("8D{:02X}04{}", "10.0.0.5".len() + 1, hex::encode("10.0.0.5"));
+    let shown = answer(&mut e, &input, &address);
+    assert!(has(&shown, "Relay: on") && has(&shown, "Address: 10.0.0.5"), "{}", hex::encode(&shown));
+    assert!(relay().unwrap().on);
+    answer(&mut e, &shown, "");
+    for on in [false, true] {
+        let menu = open(&mut e);
+        let shown = answer(&mut e, &menu, "900102");
+        assert!(has(&shown, if on { "Relay: on" } else { "Relay: off" }), "{}", hex::encode(&shown));
+        assert_eq!((relay().unwrap().on, relay().unwrap().address.as_deref()), (on, Some("10.0.0.5")));
+        answer(&mut e, &shown, "");
+    }
+    // lent to a board, then to none
+    let menu = open(&mut e);
+    assert!(has(&menu, "Lend this card: off"), "{}", hex::encode(&menu));
+    let input = answer(&mut e, &menu, "900104");
+    assert!(has(&input, "Lend this card to"), "{}", hex::encode(&input));
+    let boards = format!("8D{:02X}04{}", "10.0.0.9".len() + 1, hex::encode("10.0.0.9"));
+    let shown = answer(&mut e, &input, &boards);
+    assert!(has(&shown, "This card lent to: 10.0.0.9"), "{}", hex::encode(&shown));
+    answer(&mut e, &shown, "");
+    let menu = open(&mut e);
+    let input = answer(&mut e, &menu, "900104");
+    let shown = answer(&mut e, &input, "8D00");
+    assert!(!has(&shown, "lent to") && relay().unwrap().lent_to.is_none(), "{}", hex::encode(&shown));
+    answer(&mut e, &shown, "");
+    // no GET INPUT: no address to enter, turning it on without one says why not
+    let _r = with_relay(RelayState::default());
+    start(&mut e, "FFFFFBFF7F9F00DFFF00");
+    let menu = open(&mut e);
+    assert!(!has(&menu, "Address"), "{}", hex::encode(&menu));
+    let shown = answer(&mut e, &menu, "900102");
+    assert!(has(&shown, "Not changed: no address set"), "{}", hex::encode(&shown));
+}
+
+/// A phone that goes on after a card reset without TERMINAL PROFILE (an iPhone after the
+/// board restarted): its menu selection is answered with its last profile.
+#[test]
+fn menu_without_terminal_profile() {
+    use crate::uicc::ota::tests::{boot, erase_all, locks};
+    let _l = locks();
+    erase_all();
+    let x = |e: &mut Euicc, c: &str| e.process_command(&hex::decode(c).unwrap(), 300);
+    let select_profiles = "80C2000009D30782020181900101";
+    // no profile ever: nothing to answer with
+    let mut e = boot(crate::StkMenu::PROFILES, false);
+    e.card_reset();
+    assert_eq!(x(&mut e, select_profiles).sw, Sw::OK);
+    // a session with one, then a reset (the board restarted: a new core) without one
+    e.card_reset();
+    assert_eq!(x(&mut e, "801000000AFFFFFFFF7F9F00DFFF00").sw.sw1(), 0x91);
+    let mut e = boot(crate::StkMenu::PROFILES, false);
+    e.card_reset();
+    let r = x(&mut e, select_profiles);
+    assert_eq!(r.sw.sw1(), 0x91, "the profiles menu is announced");
+    let menu = x(&mut e, "8012000000").data;
+    // after D0 and its length
+    let details = if menu[1] == 0x81 { 3 } else { 2 };
+    // the profiles (SELECT ITEM), or that there are none (DISPLAY TEXT): not the menu again
+    assert!([0x24, 0x21].contains(&menu[details + 3]), "{}", hex::encode(&menu));
 }

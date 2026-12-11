@@ -56,3 +56,8 @@ CONFIG_PTHREAD_TASK_STACK_SIZE_DEFAULT=8192
 # the board's values where they differ from the menu's defaults.  The SGP.26 test
 # identity goes with the SGP.26 test root SM-DS.
 CONFIG_EUICC_ROOT_SMDS="testrootsmds.example.com"
+
+# The UART's interrupt in IRAM: it runs during a flash write (NVS, the PHY calibration
+# Wi-Fi saves at each start), so the echo of what the card sends on the SIM contacts
+# comes in time, on the one core of an ESP32-C6 too (src/iso7816.rs).
+CONFIG_UART_ISR_IN_IRAM=y

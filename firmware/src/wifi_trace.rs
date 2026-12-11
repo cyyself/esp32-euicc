@@ -145,12 +145,22 @@ fn pcapng_header() -> Vec<u8> {
     idb.extend_from_slice(&0u16.to_le_bytes());
     idb.extend_from_slice(&0u32.to_le_bytes()); // no snap length
     let mut names = Vec::new();
-    for source in [Source::Contacts, Source::Usb, Source::Ble, Source::Console] {
+    let sources = [
+        Source::Contacts,
+        Source::Usb,
+        Source::Ble,
+        Source::Console,
+        #[cfg(esp_idf_euicc_iso7816_relay)]
+        Source::Relay,
+    ];
+    for source in sources {
         let terminal = match source {
             Source::Contacts => "phone",
             Source::Usb => "usb-host",
             Source::Ble => "ble-app",
             Source::Console => "console",
+            #[cfg(esp_idf_euicc_iso7816_relay)]
+            Source::Relay => "relay",
         };
         for (ip, name) in [(terminal_ip(source), terminal), (card_ip(source), "card")] {
             let len = 4 + name.len() + 1;
@@ -274,6 +284,8 @@ fn manager() {
     let mut retry_at = std::time::Instant::now();
     loop {
         std::thread::sleep(POLL);
+        #[cfg(esp_idf_euicc_iso7816_relay)]
+        crate::iso7816_relay::poll(joined.is_some() && wifi.is_connected().unwrap_or(false));
         if SCAN_ASKED.swap(false, Ordering::AcqRel) {
             let found = scan_now(&mut wifi);
             *lock(&SCAN_RESULT) = Some(found);
@@ -401,7 +413,7 @@ fn link() -> String {
 
 /// An allowed TCP client: an IPv4 address, or a network (address / prefix length).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Allowed {
+pub(crate) struct Allowed {
     net: Ipv4Addr,
     prefix: u8,
 }
@@ -421,7 +433,7 @@ impl Allowed {
         Some(Allowed { net, prefix })
     }
 
-    fn contains(&self, ip: IpAddr) -> bool {
+    pub(crate) fn contains(&self, ip: IpAddr) -> bool {
         let IpAddr::V4(ip) = ip else { return false };
         let mask = u32::MAX.checked_shl(32 - u32::from(self.prefix)).unwrap_or(0);
         u32::from(ip) & mask == u32::from(self.net) & mask
@@ -439,7 +451,7 @@ impl core::fmt::Display for Allowed {
 }
 
 /// A list of allowed clients (separated by commas or spaces).
-fn parse_allowlist(list: &str) -> Result<Vec<Allowed>, String> {
+pub(crate) fn parse_allowlist(list: &str) -> Result<Vec<Allowed>, String> {
     let items: Vec<&str> = list.split([',', ' ']).filter(|s| !s.is_empty()).collect();
     if items.is_empty() {
         return Err("no address".into());
@@ -640,6 +652,8 @@ fn forget_driver_copy() -> Result<(), esp_idf_svc::sys::EspError> {
 /// The factory reset: Wi-Fi off, the UDP address, the allowlist and the network
 /// forgotten (the trace deletes the settings, see `trace::factory_reset`).
 pub(crate) fn factory_reset() {
+    #[cfg(esp_idf_euicc_iso7816_relay)]
+    crate::iso7816_relay::factory_reset();
     ON.store(false, Ordering::Release);
     *lock(&UDP) = None;
     *lock(&ALLOW) = None;

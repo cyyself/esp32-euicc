@@ -63,6 +63,11 @@ impl Tag {
         }
     }
 
+    /// `tag`, without its flag, is this one.
+    pub(super) fn is(self, tag: u8) -> bool {
+        self.0 == tag
+    }
+
     /// The tag with the comprehension required flag, as the TLV parser gives it.
     pub(super) fn required(self) -> tlv::Tag {
         tlv::Tag(u32::from(self.0 | Tag::COMPREHENSION_REQUIRED))
@@ -223,7 +228,7 @@ pub(super) struct TerminalProfile(Vec<u8>);
 
 impl TerminalProfile {
     /// The bytes kept.
-    const MAX: usize = 32;
+    pub(super) const MAX: usize = 32;
 
     pub(super) fn new(profile: &[u8]) -> TerminalProfile {
         TerminalProfile(profile[..profile.len().min(Self::MAX)].to_vec())

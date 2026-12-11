@@ -209,6 +209,29 @@ menu "ESP32 eUICC"
             menu (EUICC_STK_DEBUG_MENU); Wi-Fi is turned on and off on its own.
             Wi-Fi makes the app about 2.2 MB: it needs the large-app layout.
 
+    config EUICC_ISO7816_RELAY
+        bool "Relay: the phone's card sessions to another chip, for tests (debug)"
+        depends on EUICC_WIFI_TRACE
+        default n
+        help
+            A test and debug feature: the board passes the ISO 7816 sessions of
+            the phone on its SIM contacts over Wi-Fi to another chip, and the
+            trace shows them (docs/trace.md, "Relay"):
+            - a virtual eUICC, the eUICC core running on a computer
+              (tools/iso7816_relay.py --virtual): a change of the core is tried
+              with a phone without flashing the board;
+            - another esp32-euicc, which lends its eUICC ("relay serve");
+            - another ISO 7816 chip in a computer's card reader
+              (tools/iso7816_relay.py --reader).
+            The board can lend its own eUICC to another board the same way.
+            Set on the serial console ("relay <IPv4 address>[:<port>]", "relay
+            on|off", "relay serve <addresses>|off") or, with EUICC_STK_DEBUG_MENU,
+            in the SIM Toolkit menu (Debug -> Trace -> Relay).  The phone's next
+            card reset starts a relayed session (the board asks for one, a
+            REFRESH, when the relay connects); the eUICC stays usable over USB
+            and BLE meanwhile.  It uses the Wi-Fi of EUICC_WIFI_TRACE.  The
+            connection is not encrypted: use it on a network you trust.
+
     config EUICC_STK_MENU
         bool "SIM Toolkit menu for the phone"
         default y
@@ -225,9 +248,9 @@ menu "ESP32 eUICC"
         help
             A "Debug" item in the SIM Toolkit menu: "Trace" (the APDU trace's
             state, the USB trace and, with EUICC_WIFI_TRACE, the TCP trace on
-            and off, the UDP address) and with EUICC_WIFI_TRACE "Wi-Fi" (on
-            and off, a network chosen from a scan or entered on the phone;
-            docs/trace.md).  Anyone holding the phone can then
+            and off, the UDP address, with EUICC_ISO7816_RELAY the relay) and with
+            EUICC_WIFI_TRACE "Wi-Fi" (on and off, a network chosen from a scan or
+            entered on the phone; docs/trace.md).  Anyone holding the phone can then
             send what the card exchanges, PINs and authentication data
             included, to a network of their choice: leave it off in a card
             you give to someone else.

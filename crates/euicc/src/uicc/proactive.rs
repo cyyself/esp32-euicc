@@ -12,7 +12,7 @@ use crate::{logi, Euicc};
 /// REFRESH with qualifier '04', UICC reset (TS 102 223 6.4.7): command
 /// details (number 1, REFRESH, UICC reset), device identities (the UICC to
 /// the terminal).
-const REFRESH_UICC_RESET: [u8; 11] = [0xD0, 0x09, 0x81, 0x03, 0x01, 0x01, 0x04, 0x82, 0x02, 0x81, 0x82];
+pub(super) const REFRESH_UICC_RESET: [u8; 11] = [0xD0, 0x09, 0x81, 0x03, 0x01, 0x01, 0x04, 0x82, 0x02, 0x81, 0x82];
 /// The type of command of REFRESH (TS 102 223 9.4).
 const TYPE_REFRESH: u8 = 0x01;
 /// The longest proactive command: '91xx' announces at most 255 bytes.

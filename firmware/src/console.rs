@@ -76,6 +76,14 @@ wifi                    Wi-Fi: its state; wifi on|off, wifi scan,
                         wifi <ssid> [<password>] (the network; Wi-Fi on; an SSID with
                         spaces in double quotes: wifi \"My Net\" pw), wifi forget
 ";
+/// ... of a build with the relay ...
+#[cfg(esp_idf_euicc_iso7816_relay)]
+const HELP_RELAY: &str = "\
+relay                   the relay: its state; relay <ip>[:<port>] (the phone uses the
+                        SIM of a computer that runs iso7816_relay.py: docs/trace.md), relay on|off,
+                        relay forget (the address); relay serve <address>[/<prefix>],...|off
+                        (lend this card to these boards, while no phone uses it here)
+";
 /// ... and of the console itself.
 const HELP_CONSOLE: &str = "\
 echo [on|off]           echo what is typed (on after a restart)
@@ -152,12 +160,25 @@ fn wifi(_args: &str) {
     outln!("ERR no Wi-Fi in this build (CONFIG_EUICC_WIFI_TRACE)");
 }
 
+/// "relay", "relay <ip>[:<port>]", "relay on|off", "relay forget": the relay.
+#[cfg(esp_idf_euicc_iso7816_relay)]
+fn relay(args: &str) {
+    crate::iso7816_relay::console(args);
+}
+
+#[cfg(not(esp_idf_euicc_iso7816_relay))]
+fn relay(_args: &str) {
+    outln!("ERR no relay in this build (CONFIG_EUICC_ISO7816_RELAY)");
+}
+
 /// "help".
 fn help() {
     let mut out = std::io::stdout().lock();
     let _ = out.write_all(HELP.as_bytes());
     #[cfg(esp_idf_euicc_wifi_trace)]
     let _ = out.write_all(HELP_WIFI.as_bytes());
+    #[cfg(esp_idf_euicc_iso7816_relay)]
+    let _ = out.write_all(HELP_RELAY.as_bytes());
     let _ = out.write_all(HELP_CONSOLE.as_bytes());
 }
 
@@ -194,6 +215,7 @@ fn command(line: &str) {
             "factory-reset" => card::post(Job::FactoryReset),
             "trace" => trace::console(""),
             "wifi" => wifi(""),
+            "relay" => relay(""),
             "help" | "?" => help(),
             "echo" => set_echo(""),
             "" => {}
@@ -207,6 +229,7 @@ fn command(line: &str) {
         Some(("log", level)) => set_log_level(level),
         Some(("trace", args)) => trace::console(args),
         Some(("wifi", args)) => wifi(args),
+        Some(("relay", args)) => relay(args),
         Some(("echo", args)) => set_echo(args.trim()),
         Some(_) => console_core(line),
     }

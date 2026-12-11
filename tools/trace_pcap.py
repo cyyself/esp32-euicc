@@ -7,8 +7,9 @@ command (gsm_sim.response_to).  The addresses say which way and which interface:
 
   10.0.0.1 -> 10.0.0.2   the phone (or reader) on the SIM contacts -> the card
   10.0.1.x  USB host,  10.0.2.x  BLE app,  10.0.3.x  the console     (x.1 terminal, x.2 card)
+  10.0.4.x  another board's phone, which the card is lent to ("relay serve")
 
-(names "phone", "usb-host", "ble-app", "console", "card" with View > Name Resolution >
+(names "phone", "usb-host", "ble-app", "console", "relay", "card" with View > Name Resolution >
 Resolve Network Addresses).  The ATR and a PPS answer come from the card, a PPS request
 goes to it.  Each packet's comment (frame.comment) gives the record's sequence number
 (a gap: records the board dropped) and source, "cut" for a long answer whose middle was
@@ -26,7 +27,7 @@ Standard library only.  The board's Wi-Fi TCP stream is the same pcapng.
 A T: line is "T:<seq> <microseconds since boot> <source> <sub-type>[+] <to card>
 <from card>": the bytes the terminal sent (a command's header and data, a PPS request)
 and the bytes the card answered (data and status word, the ATR, a PPS answer), as hex,
-"-" for none; the source 0 the SIM contacts, 1 USB, 2 BLE, 3 the console; the sub-type
+"-" for none; the source 0 the SIM contacts, 1 USB, 2 BLE, 3 the console, 4 the relay; the sub-type
 0 an APDU, 1 the ATR, 2 and 3 a PPS request and answer; "+" an answer cut in the middle.
 A record is read also where it ends a line that other output had begun (the echo of a
 command being typed on the console).  The packet times are the board's (when each
@@ -40,9 +41,9 @@ import sys
 import time
 
 SIM_ATR, SIM_PPS_REQ, SIM_PPS_RSP = 1, 2, 3
-SOURCES = {0: 'SIM contacts', 1: 'USB', 2: 'BLE', 3: 'console'}
+SOURCES = {0: 'SIM contacts', 1: 'USB', 2: 'BLE', 3: 'console', 4: 'relay'}
 # the terminal of each source, in the name resolution block
-TERMINALS = {0: 'phone', 1: 'usb-host', 2: 'ble-app', 3: 'console'}
+TERMINALS = {0: 'phone', 1: 'usb-host', 2: 'ble-app', 3: 'console', 4: 'relay'}
 LINKTYPE_WIRESHARK_UPPER_PDU = 252
 
 

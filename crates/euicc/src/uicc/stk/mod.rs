@@ -18,6 +18,10 @@
 //!     Debug               (StkMenu::DEBUG, a platform with an APDU trace / Wi-Fi)
 //!       Trace             its state, USB / TCP on/off, the UDP address (GET
 //!                         INPUT), all off
+//!         Relay           (a platform with one) its state, on/off, the computer's address
+//!                         (GET INPUT), the boards this card is lent to (GET INPUT); while
+//!                         the phone uses the other card, that card's
+//!                         menu has the item that turns it off ([`relayed`])
 //!       Wi-Fi             its state, on/off, search networks (SELECT ITEM of the
 //!                         scan, then the password: GET INPUT), enter a network
 //!                         (GET INPUT of name and password), forget it
@@ -37,6 +41,7 @@
 //! removes the menu, TS 102 223 6.6.7).
 
 mod command;
+pub(crate) mod relayed;
 mod text;
 
 use alloc::format;
@@ -46,7 +51,7 @@ use core::fmt;
 
 use crate::apdu::{CmdResult, Response, Sw};
 use crate::ble::{Proto, MAX_ADVERTISED, PASSWORD_MAX};
-use crate::platform::{plat, TraceChange, WifiChange};
+use crate::platform::{plat, RelayChange, TraceChange, WifiChange};
 use crate::rsp::profiles::{Profile, ProfileError, SlotId, ICCID_LEN};
 use crate::rsp::tag::{PROFILE_NAME, SERVICE_PROVIDER_NAME};
 use crate::tlv::{Tlv, TlvIter};
@@ -60,6 +65,8 @@ use text::{alpha, decode_text, shorten_alpha, text_string, truncate, until_nul, 
 const COMMAND_NUMBER_MAX: u8 = 0xFE;
 /// The storage key of the console setting: one byte '00' = the menu is off.
 const STK_KEY: &str = "stk";
+/// The last TERMINAL PROFILE, kept for a phone that goes on without one ([`Euicc::stk_menu_selection`]).
+const PROFILE_KEY: &str = "stk_profile";
 /// The toolkit applets' menu entries shown at most.
 const TOOLKIT_ENTRIES_MAX: usize = 16;
 /// The events of SET UP EVENT LIST at most.
@@ -156,6 +163,8 @@ enum TraceMenu {
     Off = 5,
     /// GET INPUT of the TCP clients allowed (empty: any)
     Allow = 6,
+    /// the relay's menu
+    Relay = 7,
 }
 
 impl TraceMenu {
@@ -167,6 +176,7 @@ impl TraceMenu {
             4 => Some(TraceMenu::Udp),
             5 => Some(TraceMenu::Off),
             6 => Some(TraceMenu::Allow),
+            7 => Some(TraceMenu::Relay),
             _ => None,
         }
     }
@@ -196,6 +206,32 @@ impl WifiMenu {
             3 => Some(WifiMenu::Search),
             4 => Some(WifiMenu::Enter),
             5 => Some(WifiMenu::Forget),
+            _ => None,
+        }
+    }
+}
+
+/// The relay's menu (SELECT ITEM): its items, by item identifier.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+enum RelayMenu {
+    /// show the relay's state
+    Show = 1,
+    /// the relay on or off
+    Toggle = 2,
+    /// GET INPUT of the address of the computer that has the SIM (empty: none)
+    Address = 3,
+    /// GET INPUT of the boards this card is lent to (empty: none)
+    Lend = 4,
+}
+
+impl RelayMenu {
+    fn from_id(id: u8) -> Option<RelayMenu> {
+        match id {
+            1 => Some(RelayMenu::Show),
+            2 => Some(RelayMenu::Toggle),
+            3 => Some(RelayMenu::Address),
+            4 => Some(RelayMenu::Lend),
             _ => None,
         }
     }
@@ -277,6 +313,12 @@ enum Dialog {
     WifiName,
     /// GET INPUT of the Wi-Fi network's password (its name: `State::wifi_network`)
     WifiPassword,
+    /// SELECT ITEM of the relay's settings
+    Relay,
+    /// GET INPUT of the address of the computer that has the relay's SIM
+    RelayAddress,
+    /// GET INPUT of the boards the card is lent to
+    RelayLend,
 }
 
 /// The card's proactive session.
@@ -1033,6 +1075,95 @@ impl Euicc {
         }
     }
 
+    /// SELECT ITEM of the relay's settings (the address with a terminal that has
+    /// GET INPUT).
+    fn relay_menu(&mut self) {
+        let Some(s) = plat().relay_state() else { return };
+        let mut c = self.card_command(CommandType::SelectItem, Qualifier::NONE, Device::Terminal);
+        c.title(if s.on { b"Relay: on" } else { b"Relay: off" });
+        c.item(RelayMenu::Show as u8, b"Show relay status", ALPHA_MAX);
+        let toggle: &[u8] = if s.on { b"Turn relay off" } else { b"Turn relay on" };
+        c.item(RelayMenu::Toggle as u8, toggle, ALPHA_MAX);
+        if self.stk.terminal_profile.supports(Facility::GET_INPUT) {
+            let address = format!("Address: {}", s.address.as_deref().unwrap_or("none"));
+            c.item(RelayMenu::Address as u8, address.as_bytes(), ALPHA_MAX);
+            let lend = format!("Lend this card: {}", s.lent_to.as_deref().unwrap_or("off"));
+            c.item(RelayMenu::Lend as u8, lend.as_bytes(), ALPHA_MAX);
+        }
+        self.send_card_command(&c, Dialog::Relay);
+    }
+
+    /// DISPLAY TEXT of the relay's state.
+    fn show_relay(&mut self) {
+        let Some(s) = plat().relay_state() else { return };
+        let mut t =
+            format!("Relay: {}\nAddress: {}", if s.on { "on" } else { "off" }, s.address.as_deref().unwrap_or("none"));
+        if s.on {
+            if !s.link.is_empty() {
+                t.push_str(&format!("\n{}", s.link));
+            }
+            if plat().wifi_state().is_some_and(|w| !w.on) {
+                t.push_str("\n(Wi-Fi is off)");
+            }
+            t.push_str("\nThe phone changes to the other SIM once connected.");
+        }
+        if let Some(boards) = &s.lent_to {
+            t.push_str(&format!("\nThis card lent to: {boards} (while this phone does not use it)"));
+        }
+        truncate(&mut t, TRACE_TEXT_MAX);
+        self.show_message(&t);
+    }
+
+    /// Change the relay: then its state, or why it did not change.
+    fn change_relay(&mut self, change: RelayChange<'_>) {
+        match plat().relay_change(change) {
+            Ok(()) => self.show_relay(),
+            Err(e) => self.show_message(&format!("Not changed: {e}")),
+        }
+    }
+
+    /// The relay menu's item chosen (turned on without an address: asked for).
+    fn relay_chosen(&mut self, item: u8) {
+        let Some(s) = plat().relay_state() else { return };
+        let input = self.stk.terminal_profile.supports(Facility::GET_INPUT);
+        match RelayMenu::from_id(item) {
+            Some(RelayMenu::Show) => self.show_relay(),
+            Some(RelayMenu::Toggle) if s.on || s.address.is_some() || !input => {
+                self.change_relay(RelayChange::On(!s.on))
+            }
+            Some(RelayMenu::Toggle | RelayMenu::Address) if input => self.get_input(
+                "Computer with the SIM (IP address, :port optional; empty: none):",
+                UDP_ADDRESS_MAX,
+                Dialog::RelayAddress,
+            ),
+            Some(RelayMenu::Lend) if input => self.get_input(
+                "Lend this card to the boards (addresses or address/prefix, separated by commas; empty: none):",
+                ALLOWLIST_MAX,
+                Dialog::RelayLend,
+            ),
+            _ => {}
+        }
+    }
+
+    /// The boards the card is lent to entered (nothing entered: none).
+    fn relay_lend_entered(&mut self, text: Option<&[u8]>) {
+        match input_text(text, ALLOWLIST_MAX, true) {
+            None => self.show_message("Not changed: addresses, e.g. 192.168.1.10, 192.168.1.0/24"),
+            Some(a) if a.trim().is_empty() => self.change_relay(RelayChange::LendTo(None)),
+            Some(a) => self.change_relay(RelayChange::LendTo(Some(a.trim()))),
+        }
+    }
+
+    /// The address of the computer that has the relay's SIM entered: the relay is on
+    /// (nothing entered: no address, off).
+    fn relay_address_entered(&mut self, text: Option<&[u8]>) {
+        match input_text(text, UDP_ADDRESS_MAX, false) {
+            None => self.show_message("Not changed: an IP address, e.g. 192.168.1.10 or 192.168.1.10:7816"),
+            Some(a) if a.is_empty() => self.change_relay(RelayChange::Address(None)),
+            Some(a) => self.change_relay(RelayChange::Address(Some(&a))),
+        }
+    }
+
     /// SELECT ITEM of the APDU trace's settings (TCP and UDP with a platform that has
     /// Wi-Fi, the UDP address with a terminal that has GET INPUT).
     fn trace_menu(&mut self) {
@@ -1055,6 +1186,10 @@ impl Euicc {
             }
         }
         c.item(TraceMenu::Off as u8, b"Turn all traces off", ALPHA_MAX);
+        if let Some(relay) = plat().relay_state() {
+            let relay: &[u8] = if relay.on { b"Relay: on" } else { b"Relay: off" };
+            c.item(TraceMenu::Relay as u8, relay, ALPHA_MAX);
+        }
         self.send_card_command(&c, Dialog::Trace);
     }
 
@@ -1103,6 +1238,7 @@ impl Euicc {
                 Dialog::TraceAllow,
             ),
             Some(TraceMenu::Off) => self.change_trace(TraceChange::Off),
+            Some(TraceMenu::Relay) => self.relay_menu(), // (nothing without a relay)
             _ => {}
         }
     }
@@ -1372,6 +1508,7 @@ impl Euicc {
     /// order (SET UP MENU, SET UP EVENT LIST, POLL INTERVAL).
     pub(crate) fn stk_terminal_profile(&mut self, profile: &[u8]) {
         self.stk.terminal_profile = TerminalProfile::new(profile);
+        self.keep_terminal_profile();
         self.stk.session = Session::Idle;
         // the terminal has no event list, no poll interval, no menu
         self.stk.events_sent.clear();
@@ -1383,6 +1520,39 @@ impl Euicc {
         self.send_system_commands(); // not while a command is pending, e.g. a REFRESH: after the reset
     }
 
+    /// Store the TERMINAL PROFILE (if it is not the one stored already).
+    fn keep_terminal_profile(&self) {
+        let profile = self.stk.terminal_profile.as_bytes();
+        let mut stored = [0u8; TerminalProfile::MAX];
+        let same =
+            plat().storage_read(PROFILE_KEY, &mut stored) == Some(profile.len()) && stored[..profile.len()] == *profile;
+        if !same && plat().storage_write(PROFILE_KEY, profile).is_err() {
+            logw!("STK: the terminal profile was not stored");
+        }
+    }
+
+    /// A menu selection in a card session without TERMINAL PROFILE: the terminal still
+    /// shows the menu of a session before (an iPhone whose card was reset under it, by
+    /// the board's restart, starts again without one), so it has the toolkit: its last
+    /// TERMINAL PROFILE stands for the one it did not send.  False if there is none.
+    fn resume_terminal_profile(&mut self) -> bool {
+        if crate::c_compat() {
+            return false; // (the C firmware ignored such a selection: the recorded vectors)
+        }
+        let mut stored = [0u8; TerminalProfile::MAX];
+        let Some(len) = plat().storage_read(PROFILE_KEY, &mut stored).filter(|&n| (1..=stored.len()).contains(&n))
+        else {
+            return false;
+        };
+        logw!("STK: a menu selection without TERMINAL PROFILE: the last one stands for it");
+        self.uicc.terminal_profile_received = true;
+        self.stk.terminal_profile = TerminalProfile::new(&stored[..len]);
+        // the terminal's menu is the last session's: the current one is sent again after
+        // this selection's dialog
+        self.stk.menu_dirty = true;
+        true
+    }
+
     /// ENVELOPE (MENU SELECTION, TS 102 223 7.2): a main menu item chosen.
     pub(crate) fn stk_menu_selection(&mut self, envelope: &[u8]) -> CmdResult {
         let acknowledged = Ok(Response::ok(Vec::new()));
@@ -1391,6 +1561,9 @@ impl Euicc {
         };
         if !self.stk_enabled() {
             return acknowledged;
+        }
+        if !self.uicc.terminal_profile_received && !self.resume_terminal_profile() {
+            return acknowledged; // (no toolkit commands without a profile)
         }
         let Some(item) = find_object(&env, Tag::ITEM_IDENTIFIER).and_then(|t| t.uint()) else { return acknowledged };
         if find_object(&env, Tag::HELP_REQUEST).is_some() {
@@ -1465,6 +1638,9 @@ impl Euicc {
             Dialog::WifiNetworks => self.wifi_network_chosen(item),
             Dialog::WifiName => self.wifi_name_entered(r.text),
             Dialog::WifiPassword => self.wifi_password_entered(r.text),
+            Dialog::Relay => self.relay_chosen(item),
+            Dialog::RelayAddress => self.relay_address_entered(r.text),
+            Dialog::RelayLend => self.relay_lend_entered(r.text),
             Dialog::MainMenu | Dialog::Message | Dialog::Toolkit | Dialog::System => {} // nothing follows
         }
         self.send_system_commands();

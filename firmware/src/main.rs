@@ -27,7 +27,11 @@ mod console;
 #[allow(unsafe_code)]
 mod idf;
 mod iso7816;
+#[cfg(esp_idf_euicc_iso7816_relay)]
+mod iso7816_relay;
 mod platform;
+#[cfg(esp_idf_euicc_iso7816_relay)]
+mod relay_server;
 mod trace;
 // the CCID reader needs USB OTG (ESP32-S3): without it, only what the card task
 // knows of the reader
@@ -126,6 +130,11 @@ fn main() {
     card::start(card_config(), platform); // the core is created and initialised in the card task
     if let Err(e) = trace::start() {
         log::warn!(target: "main", "trace: {e}");
+    }
+    #[cfg(esp_idf_euicc_iso7816_relay)]
+    {
+        iso7816_relay::start(); // (before the Wi-Fi manager, which connects it)
+        relay_server::start();
     }
     #[cfg(esp_idf_euicc_wifi_trace)]
     wifi_trace::start();

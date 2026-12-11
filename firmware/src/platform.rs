@@ -157,6 +157,16 @@ impl Platform for EspPlatform {
         crate::trace::change(change)
     }
 
+    #[cfg(esp_idf_euicc_iso7816_relay)]
+    fn relay_state(&self) -> Option<euicc::platform::RelayState> {
+        Some(crate::iso7816_relay::state())
+    }
+
+    #[cfg(esp_idf_euicc_iso7816_relay)]
+    fn relay_change(&self, change: euicc::platform::RelayChange<'_>) -> Result<(), String> {
+        crate::iso7816_relay::change(change)
+    }
+
     #[cfg(esp_idf_euicc_wifi_trace)]
     fn wifi_state(&self) -> Option<WifiState> {
         Some(crate::wifi_trace::state())

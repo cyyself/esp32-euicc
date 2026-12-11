@@ -59,6 +59,9 @@ pub(crate) enum Source {
     Ble = 2,
     /// The console's "apdu" / "cardreset".
     Console = 3,
+    /// Another board's phone, which this card is lent to ("relay serve").
+    #[cfg(esp_idf_euicc_iso7816_relay)]
+    Relay = 4,
 }
 
 impl Source {
@@ -70,6 +73,8 @@ impl Source {
             Source::Usb => "USB",
             Source::Ble => "BLE",
             Source::Console => "console",
+            #[cfg(esp_idf_euicc_iso7816_relay)]
+            Source::Relay => "relay",
         }
     }
 }

@@ -132,6 +132,34 @@ pub struct WifiNetwork {
     pub open: bool,
 }
 
+/// The platform's relay (the firmware's: docs/trace.md), as the SIM Toolkit
+/// menu shows it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RelayState {
+    /// The relay is on: the terminal's next sessions are another SIM's, while the
+    /// relay is connected.
+    pub on: bool,
+    /// The computer that has the SIM; None: none is set.
+    pub address: Option<String>,
+    /// The connection as it is shown.
+    pub link: String,
+    /// This card is lent to these boards (the other end of their relay: addresses,
+    /// networks); None: to none.
+    pub lent_to: Option<String>,
+}
+
+/// A change of the relay that the SIM Toolkit menu asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RelayChange<'a> {
+    /// The relay on or off.
+    On(bool),
+    /// The computer that has the SIM ("<ip>[:<port>]"), which turns the relay on;
+    /// or none, which turns it off.
+    Address(Option<&'a str>),
+    /// Lend this card to these boards ("<address>[/<prefix>],..."), or to none.
+    LendTo(Option<&'a str>),
+}
+
 /// The services the core needs from the platform it runs on.
 ///
 /// The core is single-threaded: the firmware serialises every call into it
@@ -182,6 +210,15 @@ pub trait Platform: Sync {
     /// one entry per name.
     fn wifi_scan(&self) -> Result<Vec<WifiNetwork>, String> {
         Err(String::from("no Wi-Fi on this platform"))
+    }
+    /// The relay's state; None (the default): the platform has no relay.
+    fn relay_state(&self) -> Option<RelayState> {
+        None
+    }
+    /// Change the relay; Err: why it did not change (shown to the user).
+    fn relay_change(&self, change: RelayChange<'_>) -> Result<(), String> {
+        let _ = change;
+        Err(String::from("no relay on this platform"))
     }
 }
 
@@ -285,6 +322,8 @@ pub(crate) mod testing {
         static TRACE: core::cell::RefCell<Option<TraceState>> = const { core::cell::RefCell::new(None) };
         /// The Wi-Fi of this thread's test and what its scans find (see [`with_wifi`]).
         static WIFI: core::cell::RefCell<Option<(WifiState, Vec<WifiNetwork>)>> = const { core::cell::RefCell::new(None) };
+        /// The relay of this thread's test (see [`with_relay`]).
+        static RELAY: core::cell::RefCell<Option<RelayState>> = const { core::cell::RefCell::new(None) };
     }
 
     /// The test platform has an APDU trace (starting as `state`) for this thread while it lives.
@@ -324,6 +363,25 @@ pub(crate) mod testing {
     /// The test platform's Wi-Fi now.
     pub(crate) fn wifi() -> Option<WifiState> {
         WIFI.with(|w| w.borrow().as_ref().map(|(s, _)| s.clone()))
+    }
+
+    /// The test platform has a relay (starting as `state`) for this thread while it lives.
+    pub(crate) struct WithRelay;
+
+    impl Drop for WithRelay {
+        fn drop(&mut self) {
+            RELAY.with(|r| r.borrow_mut().take());
+        }
+    }
+
+    pub(crate) fn with_relay(state: RelayState) -> WithRelay {
+        RELAY.with(|r| *r.borrow_mut() = Some(state));
+        WithRelay
+    }
+
+    /// The test platform's relay now.
+    pub(crate) fn relay() -> Option<RelayState> {
+        RELAY.with(|r| r.borrow().clone())
     }
 
     /// A key whose storage writes and erases fail for this thread while it lives.
@@ -459,6 +517,26 @@ pub(crate) mod testing {
         }
         fn wifi_scan(&self) -> Result<Vec<WifiNetwork>, String> {
             WIFI.with(|w| w.borrow().as_ref().map(|(_, found)| found.clone()).ok_or_else(|| String::from("no Wi-Fi")))
+        }
+        fn relay_state(&self) -> Option<RelayState> {
+            relay()
+        }
+        fn relay_change(&self, change: RelayChange<'_>) -> Result<(), String> {
+            RELAY.with(|r| {
+                let mut r = r.borrow_mut();
+                let s = r.as_mut().ok_or_else(|| String::from("no relay"))?;
+                match change {
+                    RelayChange::On(true) if s.address.is_none() => return Err("no address set".into()),
+                    RelayChange::On(on) => s.on = on,
+                    RelayChange::Address(a) => {
+                        s.address = a.map(str::to_string);
+                        s.on = a.is_some();
+                    }
+                    RelayChange::LendTo(Some(a)) if !a.contains('.') => return Err(format!("'{a}': not an address")),
+                    RelayChange::LendTo(a) => s.lent_to = a.map(str::to_string),
+                }
+                Ok(())
+            })
         }
     }
 

@@ -176,7 +176,7 @@ Use the serial console (UART0 at 115200 baud; the ESP32-C6: its USB port). `log 
 
 | Symptom | Likely cause |
 |---|---|
-| `missing echo ... check I/O wiring` | I/O not connected to the configured GPIO, or the line is held low |
+| `echo of N bytes late or missing` | I/O not connected to the configured GPIO, or the line is held low; once in a while, the echo held up (it is dropped when it comes: `N bytes of a late echo dropped`) |
 | `CLK ... out of range` | CLK not connected, or a level problem (1.8 V CLK) |
 | Phone says "no SIM", nothing is logged | RST not connected or inverted; check that RST goes high |
 | ATR sent, then the terminal resets in a loop | baud mismatch: try `CONFIG_EUICC_TA1=0x11` (no PPS), check CLK wiring |

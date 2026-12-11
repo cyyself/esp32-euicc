@@ -194,6 +194,13 @@ impl Response {
         Response { data: Vec::new(), sw }
     }
 
+    /// A response APDU: its data and status word (SW1 SW2, its last two bytes);
+    /// None if it is shorter.
+    pub fn from_bytes(rapdu: &[u8]) -> Option<Response> {
+        let (data, sw) = rapdu.split_at(rapdu.len().checked_sub(2)?);
+        Some(Response { data: data.to_vec(), sw: Sw::new(sw[0], sw[1]) })
+    }
+
     /// data followed by the status word (a response APDU)
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut r = Vec::with_capacity(self.data.len() + 2);

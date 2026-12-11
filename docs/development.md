@@ -9,7 +9,8 @@ is on branch `legacy-c`.
 crates/euicc/          the eUICC core (Rust, no_std + alloc)
   src/lib.rs           Euicc (the card's state) and Config; apdu.rs: Sw, Ins, Response
   src/card/            start-up, ATR, card / factory reset, the shell (console/), self-test
-  src/transport/       Interface, CardPort; T=0 engine (t0.rs); USB CCID engine (ccid.rs)
+  src/transport/       Interface, CardPort; T=0 engine (t0.rs); USB CCID engine (ccid.rs);
+                       the relay's protocol and command cases (relay.rs)
   src/uicc/            UICC commands (ETSI TS 102 221): command.rs (APDU parsing), dispatch.rs
                        (class / INS routing, applets, ISD-R), channel.rs, select.rs, files.rs,
                        records.rs, bertlv.rs, isdr.rs (STORE DATA), proactive.rs, rfm.rs;
@@ -17,7 +18,8 @@ crates/euicc/          the eUICC core (Rust, no_std + alloc)
                        (ARA-M), suci.rs (GET IDENTITY); naa/ (AUTHENTICATE: aka.rs, Milenage,
                        TUAK; PINs: pin.rs; the AKA journal: journal.rs); ota/ (SMS-PP,
                        SCP80 packet.rs, RFM / RAM script.rs, keys config.rs); stk/ (the
-                       card's SIM Toolkit: proactive commands command.rs, text.rs, menus)
+                       card's SIM Toolkit: proactive commands command.rs, text.rs, menus;
+                       relayed.rs: the item added to a relayed SIM's menu)
   src/es10/            ES10 dispatcher (mod.rs), the RSP session (auth.rs), Bound Profile
                        Package / BSP (bpp.rs), Device Change (dc.rs)
   src/rsp/             profile table, notifications, identity (EID, credential sets),
@@ -38,7 +40,9 @@ firmware/              the firmware (esp-idf-svc), sources shared by the chips (
                        ISO 7816 driver (iso7816.rs), the card task (card.rs), NVS platform,
                        console, TinyUSB CCID (usb_ccid.rs; usb_ccid_none.rs without USB OTG),
                        NimBLE GATT server (ble.rs), the APDU trace (trace.rs; wifi_trace.rs
-                       with CONFIG_EUICC_WIFI_TRACE); src/idf/: the safe wrappers over the C
+                       with CONFIG_EUICC_WIFI_TRACE), the relay (iso7816_relay.rs, and
+                       relay_server.rs, which lends the board's card; with
+                       CONFIG_EUICC_ISO7816_RELAY); src/idf/: the safe wrappers over the C
                        APIs (FreeRTOS, GPIO, UART, USB Serial/JTAG, NVS, eFuses, NimBLE,
                        TinyUSB), the only
                        `unsafe` code of the firmware (`#![deny(unsafe_code)]` elsewhere); the build options
@@ -57,6 +61,7 @@ host/                  Python around the core: pyeuicc.py (ctypes binding, port 
 certs/sgp26-v1.5/      GSMA SGP.26 v1.5 (2024 package) eUICC/EUM/CI test files
 tools/                 generators, lpac bridge, provisioning (euicc_prov.py, flash_euicc.py),
                        BLE clients (linklan_client.py, nble_client.py, bleapdu_client.py),
+                       iso7816_relay.py (the relay's computer side, trace.md),
                        serial_pipe.py (a board's console on stdin/stdout, standard library
                        only), trace_pcap.py (the console's APDU trace as a pcapng stream)
 docs/                  features, hardware (wiring, voltage levels), building, provisioning, usage,

@@ -18,6 +18,7 @@ const CFGS: &[&str] = &[
     "esp_idf_euicc_selftest_at_boot",
     "esp_idf_euicc_pin_counter_first",
     "esp_idf_euicc_wifi_trace",
+    "esp_idf_euicc_iso7816_relay",
     // ESP-IDF 6.0 and newer
     "esp_idf_version_at_least_6_0_0",
     // the chip: a pulse counter for CLK (not on the ESP32-C3), its BLE power levels

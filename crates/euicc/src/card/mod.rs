@@ -289,6 +289,20 @@ impl Euicc {
     pub(crate) fn terminal_active(&self) -> bool {
         self.terminal_active
     }
+
+    /// Ask the terminal of the session in progress to reset the card: a REFRESH
+    /// (UICC reset) it fetches after its next command.  The firmware's relay
+    /// hands the next session to another card so.  False if it cannot be asked now: no
+    /// terminal session runs, its terminal takes no proactive commands (no TERMINAL
+    /// PROFILE yet), or it has another one to do first (a menu the user is in).
+    pub fn request_terminal_reset(&mut self) -> bool {
+        let able = self.terminal_active && self.terminal_profile_received();
+        if !able || self.proactive_pending() || self.stk_session() {
+            return false;
+        }
+        self.request_refresh();
+        true
+    }
 }
 
 /// The ICCID digits of its BCD with swapped nibbles (the F padding dropped).

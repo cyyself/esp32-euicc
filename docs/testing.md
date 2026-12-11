@@ -15,9 +15,13 @@ python3 host/tests/stk_test.py host/euicc_shell.py host/testdata
 python3 host/tests/provisioning_test.py host/euicc_shell.py host/testdata
 python3 host/tests/lowmem_test.py host/euicc_shell.py host/testdata
 python3 host/tests/fuzz_apdu.py host/euicc_shell.py host/testdata
+python3 host/tests/iso7816_relay_test.py            # tools/iso7816_relay.py, with a fake card and the core
 # with the Java Card runtime (rjcvm/): its differential test against a commercial card's answers
 tools/jc_diff.py run --sim -o sim.json && tools/jc_diff.py diff host/testdata/javacard/jcdiff_commercial.json sim.json
 ```
+
+To test the core on the host with a phone, through a board:
+[trace.md](trace.md#relay).
 
 The core is built as a shared library with a C ABI (`crates/euicc-host`). The
 host side is Python: the shells, the CCID twin and all tests. The BLE engine

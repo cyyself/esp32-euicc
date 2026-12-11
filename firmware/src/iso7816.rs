@@ -13,7 +13,9 @@
 //! While the card works on a command the terminal's work waiting time is kept
 //! with NULL procedure bytes (0x60) from a periodic timer.
 
+use core::cell::RefCell;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::collections::VecDeque;
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError, TryLockError};
 use std::time::Duration;
 
@@ -93,6 +95,8 @@ const TX_DONE_WAIT_MS: u32 = 50;
 const NULL_ECHO_WAIT_MS: u32 = 20;
 /// The chunk the echo of a transmission is read back in.
 const ECHO_CHUNK: usize = 64;
+/// The most bytes of late echo looked for (a few answers' worth).
+const LATE_ECHO_MAX: usize = 1024;
 /// The chunk the echo of NULL bytes is drained in.
 const NULL_ECHO_CHUNK: usize = 16;
 
@@ -296,6 +300,12 @@ pub(crate) struct Sim {
     /// the session's CLK frequency (0 before the first one)
     clk_hz: u32,
     rate: Rate,
+    /// Bytes sent whose echo had not come back when it was waited for.  It can still
+    /// come: the UART's interrupt may have been held up (a flash write elsewhere on the
+    /// single core of an ESP32-C6).  Arriving, it leads the input, and is dropped
+    /// there instead of being taken for the terminal's bytes; the first byte that is
+    /// not the echo ends the wait for the rest.
+    late_echo: RefCell<VecDeque<u8>>,
 }
 
 impl Sim {
@@ -321,6 +331,7 @@ impl Sim {
             clk_counter,
             clk_hz: 0,
             rate: RATE_DEFAULT,
+            late_echo: RefCell::new(VecDeque::new()),
         })
     }
 
@@ -394,6 +405,7 @@ impl Sim {
         self.rate = RATE_DEFAULT;
         self.apply_rate();
         self.uart.flush_input();
+        self.late_echo.borrow_mut().clear();
         SHARED.nulls_sent.store(0, Ordering::Relaxed);
         // the RST latch is not cleared here: it was when RST was seen high, and a
         // pulse during the CLK measurement must end this session
@@ -419,6 +431,7 @@ impl Sim {
             }
             let n = self.uart.read(&mut echo[..left.min(NULL_ECHO_CHUNK)], wait_ticks(NULL_ECHO_WAIT_MS));
             if n == 0 {
+                self.expect_late_echo(&vec![NULL_BYTE; left]);
                 break;
             }
             SHARED.nulls_sent.fetch_sub(n as u32, Ordering::Relaxed);
@@ -438,6 +451,7 @@ impl Sim {
             }
             let poll_ms = if got > 0 || deadline.is_some() { POLL_MS } else { POLL_IDLE_MS };
             let n = self.uart.read(&mut buf[got..], wait_ticks(poll_ms));
+            let n = self.drop_late_echo(&mut buf[got..got + n]);
             if n > 0 {
                 got += n;
                 continue;
@@ -484,12 +498,40 @@ impl Sim {
         while left > 0 {
             let n = self.uart.read(&mut echo[..left.min(ECHO_CHUNK)], wait_ticks(frame_ms));
             if n == 0 {
-                log::warn!(target: "iso7816", "missing echo ({left} bytes) - check I/O wiring");
+                log::warn!(target: "iso7816", "echo of {left} bytes late or missing (the I/O wiring?)");
+                self.expect_late_echo(&bytes[bytes.len() - left..]);
                 break;
             }
             left -= n;
         }
         Ok(())
+    }
+
+    /// `bytes` were sent, their echo is still to come ([`Sim::late_echo`]).
+    fn expect_late_echo(&self, bytes: &[u8]) {
+        let mut late = self.late_echo.borrow_mut();
+        late.extend(bytes);
+        let excess = late.len().saturating_sub(LATE_ECHO_MAX);
+        late.drain(..excess);
+    }
+
+    /// Drop the late echo that leads `chunk`, just read: the bytes left, moved to its
+    /// start, and their number.
+    fn drop_late_echo(&self, chunk: &mut [u8]) -> usize {
+        let mut late = self.late_echo.borrow_mut();
+        let mut echo = 0;
+        while echo < chunk.len() && late.front() == Some(&chunk[echo]) {
+            late.pop_front();
+            echo += 1;
+        }
+        if echo < chunk.len() {
+            late.clear(); // the terminal's byte: the rest of the echo is not coming
+        }
+        if echo > 0 {
+            log::info!(target: "iso7816", "{echo} bytes of a late echo dropped");
+            chunk.copy_within(echo.., 0);
+        }
+        chunk.len() - echo
     }
 }
 
