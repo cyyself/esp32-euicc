@@ -107,6 +107,12 @@ docs/                the documentation
 
 The C implementation this was ported from is on branch `legacy-c`.
 
+## Related Projects
+
+- [Easy IMS](https://github.com/cyyself/easyims)
+- [Easy ePDG DNS](https://github.com/cyyself/easyepdg-dns)
+- [freersp](https://github.com/cyyself/freersp)
+
 ## License
 
 MIT, see [LICENSE](LICENSE). The Java Card runtime, rjcvm, is MIT too. Code
