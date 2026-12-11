@@ -360,11 +360,11 @@ impl BleCard for CardProxy {
 
     /// The BLE host interface's "power on" (a reset, then the ATR).
     fn power_on(&mut self) -> Vec<u8> {
-        card::request(Op::BleReset).unwrap_or_default()
+        card::request(Op::BleReset { atr: true }).unwrap_or_default()
     }
 
     fn reset(&mut self) {
-        let _ = card::request(Op::BleReset);
+        let _ = card::request(Op::BleReset { atr: false });
     }
 
     fn protocol_settings(&mut self, p: Proto) -> ProtoSettings {

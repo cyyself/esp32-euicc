@@ -1220,7 +1220,8 @@ impl Euicc {
         }
     }
 
-    /// A network of the scan chosen: joined (an open one), or its password asked for.
+    /// A network of the scan chosen: joined (an open one), or its password asked for
+    /// (a phone without GET INPUT cannot enter it).
     fn wifi_network_chosen(&mut self, item: u8) {
         let Some((ssid, open)) = usize::from(item).checked_sub(1).and_then(|k| self.stk.wifi_found.get(k)).cloned()
         else {
@@ -1228,6 +1229,8 @@ impl Euicc {
         };
         if open {
             self.change_wifi(WifiChange::Network(Some((&ssid, ""))), "Network set.\n");
+        } else if !self.stk.terminal_profile.supports(Facility::GET_INPUT) {
+            self.show_message("No password entry on this phone: set this network on the console.");
         } else {
             self.stk.wifi_network = Some(ssid);
             self.get_input("Wi-Fi password:", WIFI_PASSWORD_MAX, Dialog::WifiPassword);

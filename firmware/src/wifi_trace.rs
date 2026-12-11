@@ -10,7 +10,8 @@
 //! once SNTP has it (else the time since boot).
 //!
 //! An allowlist ("trace allow <address>[/<prefix>],...") limits the TCP clients;
-//! without one any may connect.  (IPv4 only: lwIP is built without IPv6.)
+//! without one any may connect.  (IPv4 only: lwIP is built without IPv6.)  A stored
+//! list that cannot be read allows none.
 //!
 //! The pcapng stream holds Wireshark's "exported PDUs": each exchange is two packets,
 //! the command from the terminal (10.0.<source>.1) to the card (10.0.<source>.2) and the
@@ -21,20 +22,20 @@
 //! numbers, the records' sequence numbers, then skip).
 
 use std::io::{ErrorKind, Write};
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::{Mutex, MutexGuard, OnceLock, TryLockError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use esp_idf_svc::eventloop::EspSystemEventLoop;
-use esp_idf_svc::hal::peripherals::Peripherals;
-use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use esp_idf_svc::sntp::EspSntp;
 use esp_idf_svc::wifi::{AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi};
 
 use euicc::platform::{WifiChange, WifiNetwork, WifiState};
 
+use crate::idf::nvs::Namespace;
 use crate::idf::rtos::{self, TaskSpec};
+use crate::idf::wifi as idf_wifi;
 use crate::trace::{self, Packet, Record, Sink, Source};
 
 /// GSMTAP's UDP port (IANA), also the TCP server's.
@@ -49,11 +50,16 @@ const POLL: Duration = Duration::from_millis(200);
 const RETRY: Duration = Duration::from_secs(10);
 /// How long a scan may take (the manager may be joining a network first).
 const SCAN_WAIT: Duration = Duration::from_secs(15);
+/// How often a scan's caller looks for its result (and whether to give up).
+const SCAN_POLL: Duration = Duration::from_millis(10);
+/// The Wi-Fi driver's own settings in the system NVS: the driver is made without NVS
+/// (the network is ours), but an older build let it keep a copy there.
+const DRIVER_NAMESPACE: &core::ffi::CStr = c"nvs.net80211";
 
 /// The TCP client the trace streams to (the last one connected).
 static CLIENT: Mutex<Option<TcpStream>> = Mutex::new(None);
 /// The UDP socket and the address the GSMTAP datagrams go to.
-static UDP: Mutex<Option<(UdpSocket, SocketAddr)>> = Mutex::new(None);
+static UDP: Mutex<Option<(UdpSocket, SocketAddrV4)>> = Mutex::new(None);
 /// The manager runs.
 static STARTED: AtomicBool = AtomicBool::new(false);
 /// The link's state for "wifi": the network and the board's address, or why not.
@@ -66,8 +72,12 @@ static ON: AtomicBool = AtomicBool::new(false);
 /// can spin on one core, see card.rs).
 static SCAN_ASKED: AtomicBool = AtomicBool::new(false);
 static SCAN_RESULT: Mutex<Option<Result<Vec<WifiNetwork>, String>>> = Mutex::new(None);
+/// Held by the one scan asked for at a time.
+static SCAN_ONE: Mutex<()> = Mutex::new(());
 /// The TCP clients allowed (the setting "allow"); None: any.
 static ALLOW: Mutex<Option<Vec<Allowed>>> = Mutex::new(None);
+/// Held while the network (SSID and password, two settings) is read or changed.
+static NETWORK: Mutex<()> = Mutex::new(());
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -243,16 +253,21 @@ pub(crate) fn send(rec: &Record) {
 
 /// The network stored ("wifi <ssid> [<password>]").
 fn network() -> Option<(String, String)> {
+    let _network = lock(&NETWORK);
     let ns = trace::settings().ok()?;
     let ssid = trace::get_str(&ns, "ssid")?;
     Some((ssid, trace::get_str(&ns, "pass").unwrap_or_default()))
 }
 
 fn manager() {
-    let Some(mut wifi) = new_wifi() else {
-        set_state("Wi-Fi failed to start".into());
-        STARTED.store(false, Ordering::Release);
-        return;
+    let mut wifi = match new_wifi() {
+        Ok(wifi) => wifi,
+        Err(e) => {
+            log::warn!(target: "trace", "Wi-Fi failed to start: {e}");
+            set_state(format!("Wi-Fi failed to start: {e}"));
+            STARTED.store(false, Ordering::Release); // the next "wifi on" or scan tries again
+            return;
+        }
     };
     let mut joined: Option<(String, String)> = None;
     let mut listener: Option<TcpListener> = None;
@@ -267,6 +282,7 @@ fn manager() {
             }
         }
         let want = if wanted() { network() } else { None };
+        let nothing_wanted = want.is_none();
         if want != joined || (joined.is_some() && !wifi.is_connected().unwrap_or(false)) {
             // leave the old network (or a dropped link), maybe join the wanted one
             *lock(&CLIENT) = None;
@@ -299,6 +315,13 @@ fn manager() {
             }
         }
         if joined.is_none() {
+            if nothing_wanted {
+                // off or no network (also after a join that failed): say so
+                let now = if wanted() { "no network set" } else { "off" };
+                if *lock(&STATE) != now {
+                    set_state(now.into());
+                }
+            }
             continue;
         }
         // the TCP server, while the TCP sink is on
@@ -337,22 +360,30 @@ fn scan_now(wifi: &mut BlockingWifi<EspWifi<'static>>) -> Result<Vec<WifiNetwork
         if ap.ssid.is_empty() || networks.iter().any(|n| n.ssid == ap.ssid.as_str()) {
             continue;
         }
-        let open = matches!(ap.auth_method, None | Some(AuthMethod::None));
+        // (None: an authentication the driver does not name, not an open network)
+        let open = ap.auth_method == Some(AuthMethod::None);
         networks.push(WifiNetwork { ssid: ap.ssid.to_string(), rssi: ap.signal_strength, open });
     }
     Ok(networks)
 }
 
 /// A new TCP client: it gets the pcapng header and the records from now on (it
-/// replaces the one before).
+/// replaces the one before).  It is let in only if the allowlist, as it is when the
+/// client takes the place, still allows it ([`set_allowlist`] drops a client it no
+/// longer allows under the same lock).
 fn connect_client(mut stream: TcpStream, peer: SocketAddr) {
     let ok = stream.set_nonblocking(false).is_ok()
         && stream.set_write_timeout(Some(WRITE_TIMEOUT)).is_ok()
         && stream.set_nodelay(true).is_ok()
         && stream.write_all(&pcapng_header()).is_ok();
     if ok {
-        log::info!(target: "trace", "TCP client {peer}");
-        *lock(&CLIENT) = Some(stream);
+        let mut client = lock(&CLIENT);
+        if client_allowed(peer.ip()) {
+            log::info!(target: "trace", "TCP client {peer}");
+            *client = Some(stream);
+        } else {
+            log::warn!(target: "trace", "TCP client {peer} refused: not allowed ('trace allow')");
+        }
     }
 }
 
@@ -420,7 +451,7 @@ fn client_allowed(ip: IpAddr) -> bool {
     lock(&ALLOW).as_ref().is_none_or(|list| list.iter().any(|a| a.contains(ip)))
 }
 
-/// The allowlist as shown and stored ("10.0.0.0/24,2001:db8::1"); None: any client.
+/// The allowlist as shown and stored ("10.0.0.0/24,192.0.2.7"); None: any client.
 pub(crate) fn allowlist() -> Option<String> {
     lock(&ALLOW).as_ref().map(|list| list.iter().map(|a| a.to_string()).collect::<Vec<_>>().join(","))
 }
@@ -429,9 +460,11 @@ pub(crate) fn allowlist() -> Option<String> {
 /// allowed any more is dropped.
 pub(crate) fn set_allowlist(list: Option<&str>) -> Result<(), String> {
     let parsed = list.map(parse_allowlist).transpose()?;
+    let shown = parsed.as_ref().map(|list| list.iter().map(|a| a.to_string()).collect::<Vec<_>>().join(","));
+    // stored first: a list that could not be stored changes nothing
     let ns = trace::settings().map_err(|e| e.to_string())?;
+    trace::set_str(&ns, "allow", shown.as_deref()).map_err(|e| e.to_string())?;
     *lock(&ALLOW) = parsed;
-    trace::set_str(&ns, "allow", allowlist().as_deref()).map_err(|e| e.to_string())?;
     let mut client = lock(&CLIENT);
     if let Some(peer) = client.as_ref().and_then(|s| s.peer_addr().ok()) {
         if !client_allowed(peer.ip()) {
@@ -442,12 +475,12 @@ pub(crate) fn set_allowlist(list: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
-fn new_wifi() -> Option<BlockingWifi<EspWifi<'static>>> {
-    let peripherals = Peripherals::take().ok()?;
-    let sysloop = EspSystemEventLoop::take().ok()?;
-    let nvs = EspDefaultNvsPartition::take().ok()?;
-    let wifi = EspWifi::new(peripherals.modem, sysloop.clone(), Some(nvs)).ok()?;
-    BlockingWifi::wrap(wifi, sysloop).ok()
+/// The Wi-Fi driver, without NVS: the network is in our settings, set before each
+/// start, so the driver keeps no copy of the password ("wifi forget" forgets it).
+fn new_wifi() -> Result<BlockingWifi<EspWifi<'static>>, esp_idf_svc::sys::EspError> {
+    let sysloop = EspSystemEventLoop::take()?;
+    let wifi = EspWifi::new(idf_wifi::modem(), sysloop.clone(), None)?;
+    BlockingWifi::wrap(wifi, sysloop)
 }
 
 /// Join `ssid`: the board's address.
@@ -493,7 +526,7 @@ pub(crate) fn set_tcp(on: bool) -> Result<(), String> {
     trace::set_sink(Sink::Tcp, on).map_err(|e| e.to_string())
 }
 
-/// Send GSMTAP datagrams to `addr` ("<ip>[:<port>]"), or stop (None).
+/// Send GSMTAP datagrams to `addr` ("<IPv4 address>[:<port>]"), or stop (None).
 pub(crate) fn set_udp(addr: Option<&str>) -> Result<(), String> {
     let ns = trace::settings().map_err(|e| e.to_string())?;
     match addr {
@@ -503,7 +536,7 @@ pub(crate) fn set_udp(addr: Option<&str>) -> Result<(), String> {
             trace::set_str(&ns, "udp", None).map_err(|e| e.to_string())
         }
         Some(a) => {
-            let addr = parse_addr(a).ok_or_else(|| format!("'{a}': not <ip>[:<port>]"))?;
+            let addr = parse_addr(a).ok_or_else(|| format!("'{a}': not <IPv4 address>[:<port>]"))?;
             open_udp(addr)?;
             trace::set_str(&ns, "udp", Some(&addr.to_string())).map_err(|e| e.to_string())?;
             trace::set_sink(Sink::Udp, true).map_err(|e| e.to_string())
@@ -511,11 +544,14 @@ pub(crate) fn set_udp(addr: Option<&str>) -> Result<(), String> {
     }
 }
 
-fn parse_addr(a: &str) -> Option<SocketAddr> {
-    a.parse::<SocketAddr>().ok().or_else(|| a.parse::<std::net::IpAddr>().ok().map(|ip| SocketAddr::new(ip, PORT)))
+/// "<IPv4 address>[:<port>]" (lwIP is built without IPv6).
+fn parse_addr(a: &str) -> Option<SocketAddrV4> {
+    a.parse::<SocketAddrV4>().ok().or_else(|| a.parse::<Ipv4Addr>().ok().map(|ip| SocketAddrV4::new(ip, PORT)))
 }
 
-fn open_udp(addr: SocketAddr) -> Result<(), String> {
+fn open_udp(addr: SocketAddrV4) -> Result<(), String> {
+    // the TCP/IP stack first: at boot the Wi-Fi driver, which starts it, comes later
+    idf_wifi::init_tcpip().map_err(|e| e.to_string())?;
     let socket = UdpSocket::bind(("0.0.0.0", 0)).map_err(|e| e.to_string())?;
     *lock(&UDP) = Some((socket, addr));
     Ok(())
@@ -530,12 +566,21 @@ pub(crate) fn start() {
         None => network().is_some() && (trace::sink_on(Sink::Tcp) || trace::sink_on(Sink::Udp)),
     };
     ON.store(on, Ordering::Release);
-    let allow = trace::settings().ok().and_then(|ns| trace::get_str(&ns, "allow"));
-    *lock(&ALLOW) = allow.and_then(|list| parse_allowlist(&list).ok());
+    *lock(&ALLOW) = match trace::settings().map_err(|e| e.to_string()).and_then(|ns| trace::get_setting(&ns, "allow")) {
+        Ok(None) => None, // none set: any client
+        Ok(Some(list)) => Some(parse_allowlist(&list).unwrap_or_else(|e| {
+            log::warn!(target: "trace", "the stored TCP allowlist ({e}): no client allowed");
+            Vec::new()
+        })),
+        Err(e) => {
+            log::warn!(target: "trace", "the TCP allowlist cannot be read ({e}): no client allowed");
+            Some(Vec::new())
+        }
+    };
     if trace::sink_on(Sink::Udp) {
         let addr = trace::settings().ok().and_then(|ns| trace::get_str(&ns, "udp")).and_then(|a| parse_addr(&a));
-        if let Some(addr) = addr {
-            let _ = open_udp(addr);
+        if let Some(Err(e)) = addr.map(open_udp) {
+            log::warn!(target: "trace", "UDP: {e}");
         }
     }
     if wanted() {
@@ -564,21 +609,55 @@ pub(crate) fn set_on(on: bool) -> Result<(), String> {
 /// The network to join (SSID, password: empty for an open network), which turns
 /// Wi-Fi on; or none.
 pub(crate) fn set_network(network: Option<(&str, &str)>) -> Result<(), String> {
-    let ns = trace::settings().map_err(|e| e.to_string())?;
-    let Some((ssid, password)) = network else {
-        trace::set_str(&ns, "ssid", None).map_err(|e| e.to_string())?;
-        return trace::set_str(&ns, "pass", None).map_err(|e| e.to_string());
-    };
-    if ssid.is_empty() || ssid.len() > 32 || password.len() > 63 {
-        return Err("SSID 1 to 32 bytes, password at most 63".into());
+    let e = |e: esp_idf_svc::sys::EspError| e.to_string();
+    {
+        let _network = lock(&NETWORK);
+        let ns = trace::settings().map_err(e)?;
+        let Some((ssid, password)) = network else {
+            trace::set_str(&ns, "ssid", None).map_err(e)?;
+            trace::set_str(&ns, "pass", None).map_err(e)?;
+            if let Err(e) = forget_driver_copy() {
+                log::warn!(target: "trace", "Wi-Fi driver settings: {e}"); // ours are gone
+            }
+            return Ok(());
+        };
+        if ssid.is_empty() || ssid.len() > 32 || password.len() > 63 {
+            return Err("SSID 1 to 32 bytes, password at most 63".into());
+        }
+        trace::set_str(&ns, "ssid", Some(ssid)).map_err(e)?;
+        trace::set_str(&ns, "pass", Some(password)).map_err(e)?;
     }
-    trace::set_str(&ns, "ssid", Some(ssid)).map_err(|e| e.to_string())?;
-    trace::set_str(&ns, "pass", Some(password)).map_err(|e| e.to_string())?;
     set_on(true)
 }
 
-/// Scan for networks (the manager does it; this waits for it): the strongest first.
-pub(crate) fn scan() -> Result<Vec<WifiNetwork>, String> {
+/// Erase what an older build let the Wi-Fi driver store of the network.
+fn forget_driver_copy() -> Result<(), esp_idf_svc::sys::EspError> {
+    let ns = Namespace::open(c"nvs", DRIVER_NAMESPACE)?;
+    ns.erase_all()?;
+    ns.commit()
+}
+
+/// The factory reset: Wi-Fi off, the UDP address, the allowlist and the network
+/// forgotten (the trace deletes the settings, see `trace::factory_reset`).
+pub(crate) fn factory_reset() {
+    ON.store(false, Ordering::Release);
+    *lock(&UDP) = None;
+    *lock(&ALLOW) = None;
+    *lock(&CLIENT) = None;
+    if let Err(e) = forget_driver_copy() {
+        log::warn!(target: "trace", "Wi-Fi driver settings: {e}");
+    }
+}
+
+/// Scan for networks (the manager does it; this waits for it, one scan at a time):
+/// the strongest first.  `give_up` is asked while it waits (the card task: a card
+/// reset, whose ATR cannot wait for the scan).
+pub(crate) fn scan(give_up: &dyn Fn() -> bool) -> Result<Vec<WifiNetwork>, String> {
+    let _one = match SCAN_ONE.try_lock() {
+        Ok(one) => one,
+        Err(TryLockError::Poisoned(p)) => p.into_inner(),
+        Err(TryLockError::WouldBlock) => return Err("a scan is running".into()),
+    };
     ensure_manager()?;
     lock(&SCAN_RESULT).take();
     SCAN_ASKED.store(true, Ordering::Release);
@@ -587,7 +666,10 @@ pub(crate) fn scan() -> Result<Vec<WifiNetwork>, String> {
         if let Some(found) = lock(&SCAN_RESULT).take() {
             return found;
         }
-        std::thread::sleep(Duration::from_millis(50));
+        if give_up() {
+            return Err("the card was reset".into());
+        }
+        std::thread::sleep(SCAN_POLL);
     }
     Err("Wi-Fi did not answer".into())
 }
@@ -609,12 +691,27 @@ pub(crate) fn change(change: WifiChange<'_>) -> Result<(), String> {
 pub(crate) fn status() {
     let udp = lock(&UDP).as_ref().map(|(_, a)| a.to_string()).unwrap_or_else(|| "-".into());
     let client = lock(&CLIENT).as_ref().and_then(|s| s.peer_addr().ok()).map(|a| a.to_string());
-    println!(
+    outln!(
         "wifi: {}; UDP to {udp}; TCP client {} (allowed: {})",
         link(),
         client.as_deref().unwrap_or("-"),
         allowlist().as_deref().unwrap_or("any")
     );
+}
+
+/// The SSID and password of "wifi <ssid> [<password>]": an SSID with spaces goes in
+/// double quotes (`wifi "My Net" secret`); the password is the rest of the line.
+fn ssid_and_password(args: &str) -> Result<(&str, &str), String> {
+    match args.strip_prefix('"') {
+        Some(quoted) => {
+            let (ssid, rest) = quoted.split_once('"').ok_or("no closing \" after the SSID")?;
+            if !rest.is_empty() && !rest.starts_with(' ') {
+                return Err("a space after the quoted SSID".into());
+            }
+            Ok((ssid, rest.trim_start()))
+        }
+        None => Ok(args.split_once(' ').map_or((args, ""), |(ssid, password)| (ssid, password.trim_start()))),
+    }
 }
 
 /// The console's "wifi" (the state), "wifi on|off", "wifi scan", "wifi forget",
@@ -625,22 +722,22 @@ pub(crate) fn console(args: &str) {
         "" => Ok(()),
         "on" | "off" => set_on(args == "on"),
         "forget" => set_network(None),
-        "scan" => scan().map(|found| {
+        "scan" => scan(&|| false).map(|found| {
             for n in found {
-                println!("{:4} dBm  {}{}", n.rssi, n.ssid, if n.open { "  (open)" } else { "" });
+                outln!("{:4} dBm  {}{}", n.rssi, n.ssid, if n.open { "  (open)" } else { "" });
             }
         }),
-        _ => set_network(Some(args.split_once(' ').unwrap_or((args, "")))),
+        _ => ssid_and_password(args).and_then(|network| set_network(Some(network))),
     };
     let ssid = network().map(|(s, _)| s);
-    println!(
+    outln!(
         "wifi {}, network: {}",
         if wanted() { "on" } else { "off" },
         ssid.as_deref().map_or("(none)".to_owned(), |s| format!("'{s}'"))
     );
     status();
     match result {
-        Ok(()) => println!("OK"),
-        Err(e) => println!("ERR {e}"),
+        Ok(()) => outln!("OK"),
+        Err(e) => outln!("ERR {e}"),
     }
 }

@@ -167,9 +167,12 @@ impl Platform for EspPlatform {
         crate::wifi_trace::change(change)
     }
 
+    /// (The SIM Toolkit menu's search, in a terminal session: given up on a card reset,
+    /// whose ATR cannot wait for the scan.)
     #[cfg(esp_idf_euicc_wifi_trace)]
     fn wifi_scan(&self) -> Result<Vec<WifiNetwork>, String> {
-        crate::wifi_trace::scan()
+        let session = crate::iso7816::rst_high();
+        crate::wifi_trace::scan(&|| session && crate::iso7816::reset_seen())
     }
 }
 

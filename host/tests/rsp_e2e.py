@@ -24,6 +24,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 try:
@@ -403,11 +404,23 @@ class BoardCard(QemuCard):
         the chip starts loses the boot lines; a crash on the way fails the run)"""
         end = time.time() + self.BOOT_TIMEOUT
         probe = time.time() + 4
+        # a line begun but never ended would hold readline() past the timeout: the pipe
+        # is stopped then, which ends it
+        hung = threading.Timer(self.BOOT_TIMEOUT + 10, self.p.kill)
+        hung.daemon = True
+        hung.start()
+        try:
+            self._wait_console(end, probe)
+        finally:
+            hung.cancel()
+
+    def _wait_console(self, end, probe):
         while time.time() < end:
             if select.select([self.p.stdout], [], [], 0.5)[0]:
                 l = self.p.stdout.readline()
                 if not l:
-                    raise RuntimeError(self.EXITED)
+                    raise RuntimeError(self.EXITED if time.time() < end
+                                       else 'no whole console line within %d s' % self.BOOT_TIMEOUT)
                 self.log.write(l)
                 if b'Guru Meditation' in l or b'abort()' in l or b'stack overflow' in l or b'panicked at' in l:
                     raise RuntimeError('firmware crashed: %r' % l)
@@ -419,15 +432,28 @@ class BoardCard(QemuCard):
                 probe = time.time() + 4
         raise RuntimeError('no console within %d s (the firmware hangs at start-up)' % self.BOOT_TIMEOUT)
 
+    # the card writes its files back 3 s after a change (the core's FLUSH_DELAY_MS): a
+    # power loss must come sooner to show that what it keeps is kept without that
+    POWER_LOSS_MAX = 2.5
+
     def power_loss(self):
         """the end of the pipe's input: it restarts the board at once (--reset-at-eof) and
-        exits.  (Not a signal to ssh: the remote end then held the port for seconds.)"""
+        exits.  (Not a signal to ssh: the remote end then held the port for seconds.)  The
+        pipe must exit without an error, and soon: else the board may have written its
+        files back first, and the test would prove nothing."""
+        start = time.monotonic()
         self.p.stdin.close()
         try:
-            self.p.wait(timeout=20)
+            rc = self.p.wait(timeout=20)
         except subprocess.TimeoutExpired:
             self.p.kill()
             self.p.wait()
+            raise RuntimeError('power loss: the serial pipe did not end (no reset)')
+        took = time.monotonic() - start
+        if rc != 0:
+            raise RuntimeError('power loss: the serial pipe failed (exit %d): no reset' % rc)
+        if took > self.POWER_LOSS_MAX:
+            raise RuntimeError('power loss: the reset took %.1f s, the write-back may have come first' % took)
 
     def close(self):
         """as QemuCard's, but the pipe ends by the end of its input: it restarts the board
@@ -3015,12 +3041,13 @@ def trace_tests(card):
             conv = trace_pcap.Converter(f)
             for r in recs:
                 conv.record(r)
-        decoded = subprocess.run(['tshark', '-r', pcap], capture_output=True, text=True).stdout
+        # -n: the addresses as numbers, whatever the user's name resolution preferences
+        decoded = subprocess.run(['tshark', '-n', '-r', pcap], capture_output=True, text=True).stdout
         assert 'ATR' in decoded and 'SELECT' in decoded and 'STORE DATA' in decoded, decoded
         assert 'Malformed' not in decoded, decoded
         # two packets an exchange: terminal (10.0.3.1, the console) -> card (10.0.3.2) and back
         rows = [l.split('\t') for l in subprocess.run(
-            ['tshark', '-r', pcap, '-T', 'fields', '-e', '_ws.col.Source', '-e', '_ws.col.Destination',
+            ['tshark', '-n', '-r', pcap, '-T', 'fields', '-e', '_ws.col.Source', '-e', '_ws.col.Destination',
              '-e', 'frame.comment'], capture_output=True, text=True).stdout.splitlines()]
         assert rows[0] == ['10.0.3.2', '10.0.3.1', '#%d console' % recs[0][0]], rows   # the ATR, from the card
         assert rows[1][:2] == ['10.0.3.1', '10.0.3.2'] and rows[2][:2] == ['10.0.3.2', '10.0.3.1'], rows  # SELECT

@@ -27,6 +27,8 @@ pub(crate) mod tinyusb;
 pub(crate) mod uart;
 #[cfg(esp_idf_esp_console_usb_serial_jtag)]
 pub(crate) mod usb_serial_jtag;
+#[cfg(esp_idf_euicc_wifi_trace)]
+pub(crate) mod wifi;
 
 /// A set-up call that failed: its name and the error.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

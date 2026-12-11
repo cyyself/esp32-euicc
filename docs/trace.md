@@ -18,8 +18,9 @@ contents (READ BINARY data) are shown as bytes.
 In the pcapng streams (over USB through `tools/trace_pcap.py`, and the Wi-Fi TCP
 stream) each exchange is two packets, the command from the terminal to the card and the
 card's answer back, so Wireshark's Source and Destination columns show which way the
-bytes went, and it pairs each answer with its command (`gsm_sim.response_to`, with the
-time it took). The addresses also say which interface:
+bytes went, and it pairs each answer with its command (`gsm_sim.response_to`). Both
+packets carry the time the exchange ended (so Wireshark's `gsm_sim.response_time` is
+0, not how long the card took). The addresses also say which interface:
 
 | Terminal → card | Interface |
 |---|---|
@@ -47,7 +48,8 @@ which way.
 The trace is off by default. It is not encrypted: it shows PINs (VERIFY), the
 IMSI and authentication data. Profile keys stay out of it: a profile arrives
 encrypted. `trace off` turns every sink off; the settings are kept in the system
-NVS (`flash_euicc.py` without `--keep-data` erases them).
+NVS (`flash_euicc.py` without `--keep-data` erases them, and so does the console's
+`factory-reset`, with Wi-Fi's).
 
 ## Over USB (every build)
 
@@ -60,7 +62,8 @@ T:12 8123456 0 0 00B0000009 9894103254769810329000
 
 (the bytes as hex, `-` for none; the source 0 the SIM contacts, 1 USB, 2 BLE, 3 the
 console; the sub-type 0 an APDU, 1 the ATR, 2 and 3 a PPS request and answer; "+" a
-response cut), and `tools/trace_pcap.py` turns them into the pcapng stream above:
+response cut), and `tools/trace_pcap.py` turns them into the pcapng stream above (it
+also finds a record written after the start of a command being typed on the console):
 
 ```sh
 # on the console: trace usb on   (kept across restarts)
@@ -101,12 +104,13 @@ On the console:
 ```
 wifi scan                   the networks around, the strongest first
 wifi <ssid> [<password>]    the network to join (no password: an open one); Wi-Fi on
+wifi "<ssid>" [<password>]  an SSID with spaces, in double quotes
 wifi on | wifi off          Wi-Fi on or off (kept across restarts)
 wifi forget                 no network
 wifi                        the state: on/off, the network, the board's address
 trace tcp on                a TCP server on port 4729: a pcapng stream to the last client
 trace allow <a>[/<n>],...   only these TCP clients (addresses, networks; trace allow off: any)
-trace udp <pc-ip>[:<port>]  GSMTAP datagrams to that address (port 4729 by default)
+trace udp <pc-ip>[:<port>]  GSMTAP datagrams to that IPv4 address (port 4729 by default)
 trace                       the sinks, the board's address, the TCP client, the counts
 ```
 
@@ -122,13 +126,15 @@ Any host on the network may connect to the TCP server unless an allowlist is set
 `trace allow 192.168.1.20` (one PC), `trace allow 192.168.1.0/24,10.0.0.5` (a
 network and a PC). A client that is not on it is refused (and logged); one already
 connected is dropped when the list leaves it out. The list is kept across restarts;
-`trace allow off` lets any client connect again. The board has IPv4 only.
+`trace allow off` lets any client connect again. A stored list the board cannot read
+allows no client (set it again). The board has IPv4 only.
 
 With `CONFIG_EUICC_STK_DEBUG_MENU=y` the SIM Toolkit menu has the same settings
 under "Debug" ([usage.md](usage.md#the-sim-toolkit-menu)), from the phone the card
 sits in: under "Wi-Fi" turn it on, search the networks and choose one (its
-password is asked for), and read the board's address under "Show Wi-Fi status";
-under "Trace" turn the TCP trace on.
+password is asked for; a phone without GET INPUT can choose only an open one), and
+read the board's address under "Show Wi-Fi status"; under "Trace" turn the TCP
+trace on. A card reset by the phone during a search ends the search.
 
 Wi-Fi is on or off on its own, not with the trace; while it is on it joins the
 network set, and again when the link drops. Once it has joined, SNTP sets the

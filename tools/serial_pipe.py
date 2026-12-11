@@ -62,6 +62,10 @@ def reset(fd):
     lines(fd, 0, termios.TIOCM_RTS)                  # EN high: the board boots
 
 
+# how long the end of the input waits for what it sent to go out
+EOF_DRAIN = 2.0
+
+
 def finish(fd, reset_board):
     if reset_board:
         reset(fd)
@@ -82,22 +86,28 @@ def main():
         reset(fd)
     stdin, stdout = sys.stdin.fileno(), sys.stdout.fileno()
     pending = b''
+    eof_at = None  # when standard input ended: what it sent is written first (a while at most)
     while True:
-        r, w, _ = select.select([stdin, fd], [fd] if pending else [], [], 1.0)
+        if eof_at is not None and (not pending or time.time() > eof_at + EOF_DRAIN):
+            return finish(fd, a.reset_at_eof)
+        r, w, _ = select.select([fd] if eof_at is not None else [stdin, fd], [fd] if pending else [], [],
+                                0.1 if eof_at is not None else 1.0)
         if fd in r:
+            gone = False
             try:
                 data = os.read(fd, 4096)
             except BlockingIOError:
                 data = None
             except OSError as e:
-                data = None
                 if e.errno not in (errno.ENXIO, errno.EIO, errno.ENODEV):
                     raise
-            if data is None and not os.path.exists(a.port) or data == b'':
+                data, gone = None, True  # this descriptor is dead, even if the device is back
+            if gone or data == b'':
                 # the USB device went away (a USB Serial/JTAG port can drop for a moment
                 # while the chip starts): wait for it and go on, without a reset
                 os.close(fd)
                 sys.stderr.write('%s: gone, waiting for it\n' % a.port)
+                time.sleep(0.2)
                 fd = open_port(a.port, a.baud, a.wait)
                 continue
             if data:
@@ -108,7 +118,7 @@ def main():
         if stdin in r:
             data = os.read(stdin, 4096)
             if not data:
-                return finish(fd, a.reset_at_eof)
+                eof_at = time.time()
             pending += data
         if pending and fd in w:
             try:

@@ -400,5 +400,16 @@ fn debug_menu() {
     let shown = open(&mut e, &[2, 2]);
     assert!(has(&shown, "Wi-Fi: off") && !wifi().unwrap().on);
     answer(&mut e, &shown, None);
+    // a phone without GET INPUT: a secured network found cannot be chosen (no password)
+    e.card_reset();
+    x(&mut e, "801000000AFFFFFBFF7F9F00DFFF00");
+    let menu = x(&mut e, "8012000000").data;
+    answer(&mut e, &menu, None);
+    let networks = open(&mut e, &[2, 3]);
+    x(&mut e, &format!("801400000F{}820282818301009001{:02X}", details(&networks), 1));
+    let shown = x(&mut e, "8012000000").data;
+    assert!(has(&shown, "No password entry"), "{}", hex::encode(&shown));
+    assert!(wifi().unwrap().network.is_none());
+    answer(&mut e, &shown, None);
     erase_all();
 }

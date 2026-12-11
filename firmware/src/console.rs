@@ -59,7 +59,8 @@ ble                     the Bluetooth settings; ble on|off, ble txpower <dBm>|-,
 stk [on|off]            the SIM Toolkit menu
 aram [<sha1>,...|*|community|-]  the ARA-M rules (which Android apps may use the eUICC)
 prov begin|put|keygen|commit|abort|default  the identity (tools/euicc_prov.py)
-factory-reset           delete the profiles, notifications and settings (not the identity)
+factory-reset           delete the profiles, notifications and settings, the trace's and
+                        Wi-Fi's too (not the identity)
 apdu <hex>              an APDU to the card, as the terminal: R:<response>
 cardreset               a card reset, as the terminal: R:<ATR>
 flush                   write the card's files to flash: R:OK
@@ -72,7 +73,8 @@ const HELP_WIFI: &str = "                        trace tcp on|off (pcapng to a T
                         trace allow <address>[/<prefix>],...|off (the TCP clients allowed),
                         trace udp <ip>[:<port>]|off (GSMTAP datagrams)
 wifi                    Wi-Fi: its state; wifi on|off, wifi scan,
-                        wifi <ssid> [<password>] (the network; Wi-Fi on), wifi forget
+                        wifi <ssid> [<password>] (the network; Wi-Fi on; an SSID with
+                        spaces in double quotes: wifi \"My Net\" pw), wifi forget
 ";
 /// ... and of the console itself.
 const HELP_CONSOLE: &str = "\
@@ -126,16 +128,16 @@ fn console_core(line: &str) {
 /// "aram <sha1>[,<sha1>|*...]", or "aram -" to go back to the build default.
 fn set_aram(list: &str) {
     if list.len() > ARAM_LIST_MAX {
-        println!("aram: list too long");
+        outln!("aram: list too long");
         return;
     }
     let list = if list == "-" { String::new() } else { list.to_owned() };
     let shown = if list.is_empty() { "(build default)".to_owned() } else { list.clone() };
     // reported once the card task has stored them
     match card::call(move |euicc| euicc.set_aram_hashes(&list)) {
-        Ok(Ok(())) => println!("ARA-M rules set to '{shown}'"),
-        Ok(Err(e)) => println!("aram: {e}"),
-        Err(_) => println!("ERR busy"),
+        Ok(Ok(())) => outln!("ARA-M rules set to '{shown}'"),
+        Ok(Err(e)) => outln!("aram: {e}"),
+        Err(_) => outln!("ERR busy"),
     }
 }
 
@@ -147,7 +149,7 @@ fn wifi(args: &str) {
 
 #[cfg(not(esp_idf_euicc_wifi_trace))]
 fn wifi(_args: &str) {
-    println!("ERR no Wi-Fi in this build (CONFIG_EUICC_WIFI_TRACE)");
+    outln!("ERR no Wi-Fi in this build (CONFIG_EUICC_WIFI_TRACE)");
 }
 
 /// "help".
@@ -165,17 +167,17 @@ fn set_echo(args: &str) {
         "on" | "off" => ECHO.store(args == "on", Ordering::Relaxed),
         "" => {}
         _ => {
-            println!("ERR usage: echo [on|off]");
+            outln!("ERR usage: echo [on|off]");
             return;
         }
     }
-    println!("echo {}", if ECHO.load(Ordering::Relaxed) { "on" } else { "off" });
+    outln!("echo {}", if ECHO.load(Ordering::Relaxed) { "on" } else { "off" });
 }
 
 fn set_log_level(level: &str) {
     match level.parse::<u8>().ok().and_then(|n| Level::try_from(n).ok()) {
         Some(parsed) if level.len() == 1 => card::post(Job::LogLevel(parsed)),
-        _ => println!("log: 0 (errors) to 3 (debug)"),
+        _ => outln!("log: 0 (errors) to 3 (debug)"),
     }
 }
 
@@ -184,7 +186,7 @@ fn command(line: &str) {
         None => match line {
             "status" => card::post(Job::Status),
             "selftest" => {
-                println!("self test of the card core (credentials, BPP crypto, Milenage, SAIP, APDUs, storage)");
+                outln!("self test of the card core (credentials, BPP crypto, Milenage, SAIP, APDUs, storage)");
                 card::post(Job::Selftest);
             }
             "cardreset" => console_apdu(Op::Reset),
@@ -199,7 +201,7 @@ fn command(line: &str) {
         },
         Some(("apdu", hex)) => match parse_apdu(hex) {
             Some(capdu) => console_apdu(Op::Apdu(capdu)),
-            None => println!("R:"), // no answer: nothing was sent
+            None => outln!("R:"), // no answer: nothing was sent
         },
         Some(("aram", list)) => set_aram(list),
         Some(("log", level)) => set_log_level(level),
@@ -247,6 +249,11 @@ impl LineEditor {
     /// ended one.
     fn push(&mut self, byte: u8, echo: &mut Vec<u8>) -> Option<Result<String, LineTooLong>> {
         let after_cr = core::mem::replace(&mut self.after_cr, byte == b'\r');
+        if self.escape != Escape::None && byte < 0x20 {
+            // a control character ends an escape sequence and does what it does
+            // (Ctrl-C cancels the line, Enter ends it, ESC starts a new sequence)
+            self.escape = Escape::None;
+        }
         match self.escape {
             Escape::Esc => {
                 self.escape = match byte {
@@ -322,7 +329,7 @@ fn write_echo(echo: &mut Vec<u8>) {
 }
 
 fn console_task() {
-    println!("\nconsole: 'help' lists the commands");
+    outln!("\nconsole: 'help' lists the commands");
     let _ = std::io::stdout().flush();
     let mut editor = LineEditor { line: Vec::with_capacity(LINE_MAX + 1), ..LineEditor::default() };
     let mut input = std::io::stdin().lock();
@@ -344,7 +351,7 @@ fn console_task() {
                     write_echo(&mut echo); // the line's echo before its reply
                     match line {
                         Ok(line) => command(&line),
-                        Err(LineTooLong) => println!("ERR line too long (max {LINE_MAX} characters)"),
+                        Err(LineTooLong) => outln!("ERR line too long (max {LINE_MAX} characters)"),
                     }
                 }
             }

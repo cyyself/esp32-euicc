@@ -42,12 +42,13 @@ cargo build --release    # options: CONFIG_EUICC_... in the sdkconfig.defaults f
   does not have.
 * **Partition table:** two layouts of 4 MB, the same on every chip, chosen by
   `CONFIG_EUICC_LAYOUT_*`: `partitions-large-app.csv`, the default (factory app
-  2944 KB at 0x10000, the "euicc" NVS partition 1 MB at 0x300000; the Wi-Fi trace
+  3008 KB at 0x10000, the "euicc" NVS partition 1 MB at 0x300000; the Wi-Fi trace
   needs it), and the standard `partitions.csv` (app 1984 KB, "euicc" at 0x200000) of
   the boards flashed before. The firmware finds its partitions by name, so only the
   table differs: `firmware/mkimage.sh` writes the build's (and refuses an app larger
   than its slot), and `tools/flash_euicc.py --keep-data` moves the card data of a
-  board that changes layout. ESP-IDF's own table build uses `partitions.csv` (env.sh
+  board that changes layout (and erases its old place; without `--keep-data` the old
+  place is erased too). ESP-IDF's own table build uses `partitions.csv` (env.sh
   writes its absolute path into `firmware/target/sdkconfig.partitions`); the board
   never gets that one.
 
@@ -71,13 +72,15 @@ the chip folder:
 ```sh
 cd firmware/esp32c6 && . ../env.sh
 cargo build --release
-../menuconfig.sh                 # Component config -> ESP32 eUICC; every ESP-IDF option too
+../menuconfig.sh                 # the menu "ESP32 eUICC" (top level); every ESP-IDF option too
 cargo build --release && ../mkimage.sh
 ```
 
 esp-idf-sys makes its `sdkconfig` afresh from the `sdkconfig.defaults` files each
 time it configures ESP-IDF, so `menuconfig.sh` writes the options you change into
-`firmware/<chip>/sdkconfig.defaults` (where you can see and commit them).  `firmware/src/config.rs` reads
+`firmware/<chip>/sdkconfig.defaults` (where you can see and commit them), also an
+option that only became visible during the session (the Wi-Fi trace, after choosing
+the large-app layout).  `firmware/src/config.rs` reads
 them (esp-idf-sys passes values as `CONFIG_EUICC_*` constants, booleans as
 `esp_idf_euicc_*` cfgs, declared in `firmware/build.rs`).  The `qemu` Cargo feature
 switches USB and BLE off for QEMU.

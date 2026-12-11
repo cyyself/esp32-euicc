@@ -10,6 +10,16 @@
 
 #![deny(unsafe_code)]
 
+/// `println!` for the console, which never panics: the console's output is best
+/// effort.  (On the ESP32-C6's USB Serial/JTAG port a write fails with EIO while no
+/// USB host is there, a power bank say, and `println!` would panic: an abort.)
+macro_rules! outln {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), $($arg)*);
+    }};
+}
+
 mod ble;
 mod card;
 mod config;

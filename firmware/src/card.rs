@@ -67,8 +67,9 @@ pub(crate) enum Op {
     /// An APDU on the BLE host interface: the response of at most `max` bytes
     /// (T=0 reader semantics).
     Ble { capdu: Vec<u8>, max: usize },
-    /// BLE "power on": the interface's channels closed; the ATR.
-    BleReset,
+    /// BLE "power on" (`atr`: the ATR is sent to the client) or the end of a client's
+    /// session: the interface's channels closed; the ATR.
+    BleReset { atr: bool },
     /// A console text command: the reply text (empty: not a core command).
     Console(String),
     /// The console as terminal (only without a terminal session): an APDU,
@@ -329,10 +330,12 @@ impl CardTask {
                 trace::host_apdu(Source::Ble, &capdu, &rapdu);
                 Ok(rapdu)
             }
-            Op::BleReset => {
+            Op::BleReset { atr: sent } => {
                 self.euicc.reset_host_interface(Interface::Ble);
                 let atr = self.euicc.atr().to_vec();
-                trace::host_atr(Source::Ble, &atr);
+                if sent {
+                    trace::host_atr(Source::Ble, &atr); // (the end of a session sends none)
+                }
                 Ok(atr)
             }
             // the core's console commands (id, prov, ble, stk, eid, aram): the reply,
@@ -371,7 +374,13 @@ impl CardTask {
                 self.euicc.log_status();
                 log_task_status();
             }
-            Job::FactoryReset => self.euicc.factory_reset(),
+            Job::FactoryReset => {
+                self.euicc.factory_reset();
+                // the trace and Wi-Fi settings too: back to off
+                if let Err(e) = trace::factory_reset() {
+                    log::warn!(target: "trace", "factory reset of the trace settings: {e}");
+                }
+            }
             Job::LogLevel(level) => self.platform.set_log_level(level),
             Job::Selftest => {
                 if iso7816::rst_high() {
@@ -461,21 +470,25 @@ pub(crate) fn start(cfg: Config, platform: &'static EspPlatform) {
 }
 
 /// The trace of a CCID exchange: an XfrBlock's APDU and the DataBlock's answer, or
-/// an IccPowerOn's ATR (CCID 6.1.1, 6.1.4, 6.2.1: a 10-byte header, the length at 1).
+/// an IccPowerOn's ATR (CCID 6.1.1, 6.1.4, 6.2.1: a 10-byte header, the length at 1,
+/// the slot status at 7); not a command the reader failed.
 fn trace_ccid(message: &[u8], answer: &[u8]) {
     const POWER_ON: u8 = 0x62;
     const XFR_BLOCK: u8 = 0x6F;
     const DATA_BLOCK: u8 = 0x80;
+    /// bmCommandStatus (bits 6-7 of bStatus): 0 processed without error
+    const COMMAND_FAILED: u8 = 0xC0;
     let body = |m: &[u8]| -> Option<Vec<u8>> {
         let len = u32::from_le_bytes(m.get(1..5)?.try_into().ok()?) as usize;
         m.get(10..10 + len).map(<[u8]>::to_vec)
     };
-    if !trace::enabled() || answer.first() != Some(&DATA_BLOCK) {
+    let failed = answer.get(7).is_none_or(|status| status & COMMAND_FAILED != 0);
+    if !trace::enabled() || answer.first() != Some(&DATA_BLOCK) || failed {
         return;
     }
     match (message.first(), body(message), body(answer)) {
         (Some(&XFR_BLOCK), Some(capdu), Some(rapdu)) => trace::host_apdu(Source::Usb, &capdu, &rapdu),
-        (Some(&POWER_ON), _, Some(atr)) => trace::host_atr(Source::Usb, &atr),
+        (Some(&POWER_ON), _, Some(atr)) if !atr.is_empty() => trace::host_atr(Source::Usb, &atr),
         _ => {}
     }
 }

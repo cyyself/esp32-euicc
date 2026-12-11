@@ -190,7 +190,7 @@ menu "ESP32 eUICC"
             overwrites the card data.
 
         config EUICC_LAYOUT_LARGE_APP
-            bool "Large app: app 2944 KB, card data at 0x300000 (partitions-large-app.csv)"
+            bool "Large app: app 3008 KB, card data at 0x300000 (partitions-large-app.csv)"
         config EUICC_LAYOUT_STANDARD
             bool "Standard: app 1984 KB, card data at 0x200000 (partitions.csv)"
     endchoice
@@ -202,9 +202,9 @@ menu "ESP32 eUICC"
         help
             Trace what the terminal exchanges with the card on the SIM contacts
             (ATR, PPS, each command with its data and status word) to a TCP
-            client over Wi-Fi, as a pcapng stream of GSMTAP SIM records that
-            Wireshark decodes (nc <board> 4729 | wireshark -k -i -), or as
-            GSMTAP datagrams to a PC.  Wi-Fi and the trace are set on the
+            client over Wi-Fi, as a pcapng stream that Wireshark decodes
+            (nc <board> 4729 | wireshark -k -i -; Wireshark's exported PDUs,
+            two packets an exchange), or as GSMTAP datagrams to a PC.  Wi-Fi and the trace are set on the
             serial console ("wifi ...", "trace ...") or in the SIM Toolkit
             menu (EUICC_STK_DEBUG_MENU); Wi-Fi is turned on and off on its own.
             Wi-Fi makes the app about 2.2 MB: it needs the large-app layout.

@@ -6,6 +6,8 @@ own identity.
   tools/flash_euicc.py -p /dev/ttyUSB0 --chip esp32c6   # ESP32-C6
 
 1. erases the eUICC state and the system NVS (not phy_init; --keep-data skips this),
+   and the card data where the board's own partition table has it, if the new layout
+   has it elsewhere (its keys would stay behind outside the new table),
 2. flashes bootloader, partition table and app (firmware/mkimage.sh: bootloader.bin,
    partitions.bin, esp32-euicc-fw.bin in firmware/<chip>/target/<Rust target>/release,
    or the directory given with --build),
@@ -16,7 +18,8 @@ own identity.
 5. prints and saves the result (PKI/boards/<EID>.json).
 
 --keep-data keeps the board as it is: nothing erased (a board whose card data sits
-elsewhere in the new layout, standard or large-app, gets it moved there), its BLE passwords stay
+elsewhere in the new layout, standard or large-app, gets it moved there, and its old
+place erased; a board whose partition table has no card data is refused), its BLE passwords stay
 (unless --password is given), and so does its identity (unless --eid /
 --eid-from-mac / --sgp26 is given; replacing an identity the board was given
 needs --replace-identity: its key exists only on the board).  The board's record
@@ -131,8 +134,11 @@ def wait_console(port, timeout=20):
         try:
             con.run('id', timeout=3)
             return con
-        except P.ConsoleError:
-            con.close()
+        except (P.ConsoleError, OSError):  # OSError (pyserial's too): the USB port dropped
+            try:
+                con.close()
+            except OSError:
+                pass
             time.sleep(0.5)
     raise SystemExit('no answer on the console of %s (the S3: its USB-UART port; the C6: its USB port)' % port)
 
@@ -208,15 +214,23 @@ def main():
             raise SystemExit('%s is %d bytes, the app partition %d: it would overwrite the data after it'
                              % (app, os.path.getsize(app), lim))
         moved = None
-        if a.keep_data:
-            # the card data where the new layout has it: moved if the board's table has it elsewhere
-            new = partition(open(table, 'rb').read(), 'euicc')
-            fd, board_table = tempfile.mkstemp(prefix='partitions-', suffix='.bin')
-            os.close(fd)
-            esptool(a.chip, a.port, a.baud, '--after', 'no_reset', 'read_flash', '0x8000', '0xC00', board_table)
-            old = partition(open(board_table, 'rb').read(), 'euicc')
-            os.remove(board_table)
-            if old and new and old != new:
+        # where the board has its card data (its partition table), and where the new layout has it
+        new = partition(open(table, 'rb').read(), 'euicc')
+        if not new:
+            raise SystemExit('%s: no "euicc" partition' % table)
+        fd, board_table = tempfile.mkstemp(prefix='partitions-', suffix='.bin')
+        os.close(fd)
+        esptool(a.chip, a.port, a.baud, '--after', 'no_reset', 'read_flash', '0x8000', '0xC00', board_table)
+        board_bytes = open(board_table, 'rb').read()
+        os.remove(board_table)
+        old = partition(board_bytes, 'euicc')
+        if a.keep_data and not old:
+            raise SystemExit('--keep-data: the board\'s partition table (0x8000) %s, so where its card '
+                             'data is is not known: nothing flashed'
+                             % ('is blank' if board_bytes.strip(b'\xff') == b'' else 'has no "euicc" partition'))
+        if old and old != new:
+            if a.keep_data:
+                # the card data where the new layout has it
                 if old[1] != new[1]:
                     raise SystemExit('the card data is 0x%X bytes on the board, 0x%X in the new layout: '
                                      'not moved' % (old[1], new[1]))
@@ -225,6 +239,10 @@ def main():
                 print('moving the card data from 0x%06X to 0x%06X (the new layout) ...' % (old[0], new[0]))
                 esptool(a.chip, a.port, a.baud, '--after', 'no_reset', 'read_flash', hex(old[0]), hex(old[1]), moved)
                 write += [hex(new[0]), moved]
+            # the old place of the card data (its keys) does not stay behind outside the new
+            # table or in the new app slot: erased (once read, with --keep-data), then written over
+            print('erasing the card data at its old place 0x%06X +0x%X' % old)
+            esptool(a.chip, a.port, a.baud, '--after', 'no_reset', 'erase_region', hex(old[0]), hex(old[1]))
         if not a.keep_data:
             for label, off, size in data_partitions(table):
                 if label == 'phy_init':

@@ -251,13 +251,14 @@ ESP32 eUICC
       Turn TCP trace on / off    (Wi-Fi builds, as the items below)
       TCP clients: any GET INPUT: the clients allowed, addresses or networks
                        ("192.168.1.0/24,10.0.0.5"); nothing: any
-      UDP trace: off   GET INPUT: the PC's address, "<ip>[:<port>]"; nothing: off
+      UDP trace: off   GET INPUT: the PC's IPv4 address, "<ip>[:<port>]"; nothing: off
       Turn all traces off
     Wi-Fi              (Wi-Fi builds) title "Wi-Fi: on" or "Wi-Fi: off"
       Show Wi-Fi status  on/off, the network, the board's address
       Turn Wi-Fi on / off
       Search networks  a scan (a few seconds), then the networks, the strongest
-                       first; choosing one joins it (its password: GET INPUT)
+                       first; choosing one joins it (its password: GET INPUT;
+                       without it, only an open one)
       Enter a network  GET INPUT: its name, then its password (nothing: open)
       Forget <network>
 ```

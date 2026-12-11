@@ -22,10 +22,10 @@
 //! The sinks are on the console ("trace ..."), kept in the system NVS.
 
 use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use esp_idf_svc::hal::task::queue::Queue;
-use esp_idf_svc::sys::EspError;
+use esp_idf_svc::sys::{self, EspError};
 use euicc::platform::{Hex, TraceChange, TraceState};
 use euicc::transport::t0::Exchange;
 
@@ -199,11 +199,26 @@ pub(crate) enum Sink {
     Udp = 4,
 }
 
+/// The sinks this build has.
+#[cfg(esp_idf_euicc_wifi_trace)]
+const SINKS_BUILT: u8 = Sink::Usb as u8 | Sink::Tcp as u8 | Sink::Udp as u8;
+#[cfg(not(esp_idf_euicc_wifi_trace))]
+const SINKS_BUILT: u8 = Sink::Usb as u8;
+
 /// The sinks that are on.
 static SINKS: AtomicU8 = AtomicU8::new(0);
 static SEQ: AtomicU32 = AtomicU32::new(0);
 static DROPPED: AtomicU32 = AtomicU32::new(0);
 static QUEUE: OnceLock<Queue<Record>> = OnceLock::new();
+/// The trace task runs (it is started once, under this lock).
+static TASK_RUNS: Mutex<bool> = Mutex::new(false);
+/// Held while the sinks change and are stored (the console and the SIM Toolkit menu
+/// change them from different tasks).
+static SETTINGS: Mutex<()> = Mutex::new(());
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 /// A sink is on: records are made.
 pub(crate) fn enabled() -> bool {
@@ -329,13 +344,24 @@ fn usb_line(rec: &Record) {
     let _ = out.flush();
 }
 
-/// The queue and the trace task, made when a sink is first turned on.
+/// The queue and the trace task, made when a sink is first turned on (tried again
+/// the next time if either could not be made).
 fn ensure_task() -> Result<(), EspError> {
-    if QUEUE.get().is_some() {
+    let mut runs = lock(&TASK_RUNS);
+    if *runs {
         return Ok(());
     }
-    let _ = QUEUE.set(Queue::new(QUEUE_DEPTH));
-    rtos::spawn_task(&TASK, trace_task)
+    if QUEUE.get().is_none() {
+        let queue = Queue::new(QUEUE_DEPTH);
+        if queue.as_raw().is_null() {
+            core::mem::forget(queue); // nothing to delete
+            return Err(EspError::from_infallible::<{ sys::ESP_ERR_NO_MEM }>());
+        }
+        let _ = QUEUE.set(queue);
+    }
+    rtos::spawn_task(&TASK, trace_task)?;
+    *runs = true;
+    Ok(())
 }
 
 // ------------------------------------------------------------------ settings
@@ -349,13 +375,22 @@ pub(crate) fn settings() -> Result<Namespace, EspError> {
     Namespace::open(PARTITION, NAMESPACE)
 }
 
-/// A stored string setting, None if not set.
+/// A stored string setting, None if not set (or not readable).
 pub(crate) fn get_str(ns: &Namespace, key: &str) -> Option<String> {
-    let key = Key::new(key)?;
-    let len = ns.blob_len(&key).ok()?;
+    get_setting(ns, key).ok().flatten()
+}
+
+/// A stored string setting: None if not set, an error if it cannot be read.
+pub(crate) fn get_setting(ns: &Namespace, key: &str) -> Result<Option<String>, String> {
+    let key = Key::new(key).ok_or("not a setting name")?;
+    let len = match ns.blob_len(&key) {
+        Ok(len) => len,
+        Err(e) if e.code() == sys::ESP_ERR_NVS_NOT_FOUND => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+    };
     let mut buf = vec![0u8; len];
-    ns.read_blob(&key, &mut buf).ok()?;
-    String::from_utf8(buf).ok()
+    ns.read_blob(&key, &mut buf).map_err(|e| e.to_string())?;
+    String::from_utf8(buf).map(Some).map_err(|_| "not text".into())
 }
 
 /// Store a string setting (None: remove it).
@@ -375,6 +410,7 @@ pub(crate) fn set_sink(sink: Sink, on: bool) -> Result<(), EspError> {
     if on {
         ensure_task()?;
     }
+    let _settings = lock(&SETTINGS); // the sinks stored are the sinks on
     let sinks = if on {
         SINKS.fetch_or(sink as u8, Ordering::Relaxed) | sink as u8
     } else {
@@ -383,15 +419,28 @@ pub(crate) fn set_sink(sink: Sink, on: bool) -> Result<(), EspError> {
     set_str(&settings()?, "sinks", Some(&sinks.to_string()))
 }
 
-/// Start the sinks stored on (at boot).
+/// Start the sinks stored on (at boot): those this build has (a build without Wi-Fi
+/// turns the TCP and UDP sinks of a Wi-Fi build off).
 pub(crate) fn start() -> Result<(), EspError> {
     let ns = settings()?;
-    let sinks: u8 = get_str(&ns, "sinks").and_then(|s| s.parse().ok()).unwrap_or(0);
+    let sinks = get_str(&ns, "sinks").and_then(|s| s.parse::<u8>().ok()).unwrap_or(0) & SINKS_BUILT;
     if sinks != 0 {
         ensure_task()?;
         SINKS.store(sinks, Ordering::Relaxed);
     }
     Ok(())
+}
+
+/// The factory reset: every sink off, and the trace's settings deleted (the Wi-Fi
+/// network, the UDP address and the allowlist with them).
+pub(crate) fn factory_reset() -> Result<(), EspError> {
+    let _settings = lock(&SETTINGS);
+    SINKS.store(0, Ordering::Relaxed);
+    #[cfg(esp_idf_euicc_wifi_trace)]
+    crate::wifi_trace::factory_reset();
+    let ns = settings()?;
+    ns.erase_all()?;
+    ns.commit()
 }
 
 /// Every sink off.
@@ -483,7 +532,7 @@ pub(crate) fn console(args: &str) {
     };
     let (made, dropped) = counts();
     let on = |s| if sink_on(s) { "on" } else { "off" };
-    println!(
+    outln!(
         "trace: usb {}, tcp {}, udp {}; {made} records, {dropped} dropped",
         on(Sink::Usb),
         on(Sink::Tcp),
@@ -492,7 +541,7 @@ pub(crate) fn console(args: &str) {
     #[cfg(esp_idf_euicc_wifi_trace)]
     crate::wifi_trace::status();
     match result {
-        Ok(()) => println!("OK"),
-        Err(e) => println!("ERR {e}"),
+        Ok(()) => outln!("OK"),
+        Err(e) => outln!("ERR {e}"),
     }
 }

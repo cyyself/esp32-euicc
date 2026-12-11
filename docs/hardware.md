@@ -124,15 +124,20 @@ needs to change.
 
 ## USB and Bluetooth
 
-* The CCID reader uses the native USB port: GPIO19 (D−) and GPIO20 (D+), the
-  connector labelled "USB" on most DevKitC-1 boards. The console stays on UART0
-  ("UART" connector).
+* ESP32-S3: the CCID reader uses the native USB port: GPIO19 (D−) and GPIO20
+  (D+), the connector labelled "USB" on most DevKitC-1 boards. The console stays
+  on UART0 ("UART" connector).
+* ESP32-C6: no USB OTG, so no CCID reader. Its USB port (GPIO12 D−, GPIO13 D+:
+  the connector labelled "USB" on the DevKitC-1) is the console and the
+  flashing port (USB Serial/JTAG). The card also runs from a charger or power
+  bank, without a USB host: the console's output is then dropped.
 * BLE needs nothing external. The card advertises `BLE-eSIM-ESP32-xxxxxx` (or
   `9eSIMxxxxxx` with the 9eSIM protocol) while powered, whether or not a
   terminal is attached. `ble` on the console shows the name and password.
   `ble off` (or the phone's SIM Toolkit menu) stops advertising. The transmit
-  power defaults to the lowest level, −24 dBm (`ble txpower`, the menu, or
-  `EUICC_BLE_TX_POWER`); raise it if the client is not next to the card.
+  power defaults to the lowest level, −24 dBm on the ESP32-S3 and −15 dBm on
+  the ESP32-C6 (`ble txpower`, the menu, or `EUICC_BLE_TX_POWER`); raise it if
+  the client is not next to the card.
 
 ## How the card side works
 

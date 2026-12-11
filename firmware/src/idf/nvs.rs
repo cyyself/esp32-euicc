@@ -100,6 +100,12 @@ impl Namespace {
         esp!(unsafe { sys::nvs_erase_key(self.0, key.as_ptr()) })
     }
 
+    /// Erase every key of the namespace (not committed yet).
+    pub(crate) fn erase_all(&self) -> Result<(), EspError> {
+        // SAFETY: an open handle.
+        esp!(unsafe { sys::nvs_erase_all(self.0) })
+    }
+
     pub(crate) fn commit(&self) -> Result<(), EspError> {
         // SAFETY: an open handle.
         esp!(unsafe { sys::nvs_commit(self.0) })

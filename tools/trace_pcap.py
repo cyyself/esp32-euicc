@@ -28,11 +28,13 @@ A T: line is "T:<seq> <microseconds since boot> <source> <sub-type>[+] <to card>
 and the bytes the card answered (data and status word, the ATR, a PPS answer), as hex,
 "-" for none; the source 0 the SIM contacts, 1 USB, 2 BLE, 3 the console; the sub-type
 0 an APDU, 1 the ATR, 2 and 3 a PPS request and answer; "+" an answer cut in the middle.
-Lines of older firmware, with one hex field, are read too (one packet, no direction).
-The packet times are the board's, placed at the time the first line arrived.
+A record is read also where it ends a line that other output had begun (the echo of a
+command being typed on the console).  The packet times are the board's (when each
+exchange ended), placed at the time the first line arrived.
 """
 import argparse
 import os
+import re
 import struct
 import sys
 import time
@@ -96,31 +98,33 @@ def pcapng_packet(t_us, packet, comment):
                  + packet + bytes(pad4(len(packet))) + options)
 
 
-def parse(line):
-    """(seq, microseconds, source, sub-type, truncated, payload, bytes to the card: None if
-    the line does not say) of a T: line, None if it is no (whole) T: line"""
-    if not line.startswith('T:'):
-        return None
+# a T: record, at the end of a line
+RECORD = re.compile(r'T:(\d+) (\d+) (\d+) (\d+)(\+?) ([0-9A-Fa-f]+|-) ([0-9A-Fa-f]+|-)$')
+
+
+def split(line):
+    """(the text before its T: record, the record) of a console line; (the line, None) if it
+    has no T: record.  The record: (seq, microseconds, source, sub-type, truncated, payload,
+    the number of its bytes that went to the card)."""
+    m = RECORD.search(line.rstrip())
+    if not m:
+        return line, None
+    seq, us, source, kind, cut, to, frm = m.groups()
     try:
-        seq, us, source, kind, *data = line[2:].split()
-        truncated = kind.endswith('+')
-        kind = int(kind.rstrip('+'))
-        if len(data) == 2:
-            to, frm = (b'' if d == '-' else bytes.fromhex(d) for d in data)
-        elif len(data) == 1:   # older firmware: one field, no direction
-            return int(seq), int(us), int(source), kind, truncated, bytes.fromhex(data[0]), None
-        else:
-            return None
-        return int(seq), int(us), int(source), kind, truncated, to + frm, len(to)
-    except ValueError:
-        return None
+        to, frm = (b'' if d == '-' else bytes.fromhex(d) for d in (to, frm))
+    except ValueError:  # an odd number of digits
+        return line, None
+    return line[:m.start()], (int(seq), int(us), int(source), int(kind), cut == '+', to + frm, len(to))
+
+
+def parse(line):
+    """the T: record of a console line (see split), None if it has none"""
+    return split(line)[1]
 
 
 def packets(kind, payload, to_card):
     """the record as packets [(from the card, dissector, bytes, columns)], and whether Le
     was added to the command"""
-    if to_card is None:   # no direction: the whole exchange as GSMTAP carries it
-        return [(False, 'gsm_sim', payload, None)], False
     to, frm = payload[:to_card], payload[to_card:]
     if kind == SIM_ATR:
         return [(True, 'iso7816.atr', frm, None)], False
@@ -134,15 +138,13 @@ def packets(kind, payload, to_card):
             (True, 'gsm_sim.response', frm, None)], le
 
 
-def comment(seq, source, truncated, le_added, direction=True):
+def comment(seq, source, truncated, le_added):
     """the packets' comment: the record's sequence number and source, and what is not as it was"""
     c = '#%d %s' % (seq, SOURCES.get(source, 'source %d' % source))
     if truncated:
         c += ', cut (the middle of the answer left out)'
     if le_added:
         c += ', Le 00 added (T=0 sends none)'
-    if not direction:
-        c += ', no direction (older firmware)'
     return c
 
 
@@ -154,12 +156,11 @@ class Converter:
         out.flush()
 
     def record(self, rec):
-        seq, us, source, kind, truncated, payload = rec[:6]
-        to_card = rec[6] if len(rec) > 6 else None
+        seq, us, source, kind, truncated, payload, to_card = rec
         if self.offset is None:
             self.offset = int(time.time() * 1e6) - us
         pkts, le = packets(kind, payload, to_card)
-        note = comment(seq, source, truncated, le, to_card is not None)
+        note = comment(seq, source, truncated, le)
         for from_card, dissector, data, columns in pkts:
             src, dst = (card_ip(source), terminal_ip(source)) if from_card else (terminal_ip(source), card_ip(source))
             self.out.write(pcapng_packet(self.offset + us, exported_pdu(dissector, src, dst, data, columns), note))
@@ -209,11 +210,11 @@ def main():
     source = sys.stdin.buffer if a.port == '-' else port_reader(a.port)
     try:
         for line in lines_of(source):
-            rec = parse(line)
+            other, rec = split(line)
             if rec:
                 conv.record(rec)
-            elif not a.quiet:
-                sys.stderr.write(line + '\n')
+            if other and not a.quiet:
+                sys.stderr.write(other + '\n')
     except (BrokenPipeError, KeyboardInterrupt):
         pass
     return 0

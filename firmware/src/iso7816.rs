@@ -175,6 +175,12 @@ pub(crate) fn rst_high() -> bool {
     gpio::is_high(PIN_RST)
 }
 
+/// The terminal reset the card (RST low, or an RST edge since the session began):
+/// the command in progress is abandoned, the ATR is due.
+pub(crate) fn reset_seen() -> bool {
+    !rst_high() || RST_EDGE.is_set()
+}
+
 /// The transmitter, held while bytes go out (released on drop).
 type TxGuard = MutexGuard<'static, ()>;
 
@@ -240,7 +246,7 @@ impl Drop for HostWatch {
 fn null_byte_timer() {
     let Some(_tx) = try_lock_tx() else { return };
     let Some(&uart) = UART.get() else { return };
-    if !rst_high() || RST_EDGE.is_set() {
+    if reset_seen() {
         // reset: the card leaves I/O high (ISO/IEC 7816-3 6.2.2, 6.2.3); the
         // command in progress is abandoned
         return;
