@@ -112,6 +112,43 @@ fn card_config() -> euicc::Config {
     cfg
 }
 
+/// A card session this long is going: the phone took the card's answer to reset.
+const SESSION_SETTLED_MS: u32 = 2000;
+/// RST low this long: no phone wants the card now.
+const NO_TERMINAL_US: i64 = 3_000_000;
+/// The radios start after this at the latest.
+const RADIOS_WAIT_MAX_US: i64 = 20_000_000;
+
+/// Wait until a phone that activates the card as the board starts has its first
+/// session going, or none is there.  The radios' start (Wi-Fi's and Bluetooth's RF
+/// calibration, the flash write that keeps it) holds the one core of an ESP32-C6 up
+/// longer than the phone waits for the answer to a reset (40000 clocks, about 10 ms):
+/// the phone would find a card that does not answer, a "SIM failure".
+fn wait_before_radios() {
+    let start = rtos::now_us();
+    let mut low_since = None;
+    loop {
+        let now = rtos::now_us();
+        if card::session_running_ms().is_some_and(|ms| ms >= SESSION_SETTLED_MS) {
+            log::info!(target: "main", "the phone's card session runs: the radios start");
+            return;
+        }
+        if iso7816::rst_high() {
+            low_since = None;
+        } else if now - *low_since.get_or_insert(now) >= NO_TERMINAL_US {
+            return; // no phone (now): nothing to wait for
+        }
+        if now - start >= RADIOS_WAIT_MAX_US {
+            log::warn!(target: "main", "no card session settled: the radios start anyway");
+            return;
+        }
+        std::thread::sleep(RADIOS_POLL);
+    }
+}
+
+/// How often [`wait_before_radios`] looks.
+const RADIOS_POLL: Duration = Duration::from_millis(100);
+
 fn main() {
     sys::link_patches();
     let logger = esp_idf_svc::log::init_from_esp_idf();
@@ -136,8 +173,6 @@ fn main() {
         iso7816_relay::start(); // (before the Wi-Fi manager, which connects it)
         relay_server::start();
     }
-    #[cfg(esp_idf_euicc_wifi_trace)]
-    wifi_trace::start();
     if let Err(e) = console::start() {
         log::error!(target: "main", "console failed to start ({})", e.code());
     }
@@ -149,6 +184,11 @@ fn main() {
         }
         log_ram("USB");
     }
+    if config::BLE || cfg!(esp_idf_euicc_wifi_trace) {
+        wait_before_radios();
+    }
+    #[cfg(esp_idf_euicc_wifi_trace)]
+    wifi_trace::start();
     if config::BLE {
         if let Err(e) = ble::start() {
             log::error!(target: "main", "BLE failed to start ({})", e.code());

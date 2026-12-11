@@ -84,8 +84,10 @@ const UART_RX_TIMEOUT_CHARACTERS: u8 = 2;
 /// waits for the terminal's next command: host requests are served between
 /// the polls, so they are served promptly ...
 const POLL_IDLE_MS: u32 = 4;
-/// ... and this long within a command, or with a deadline.
-const POLL_MS: u32 = 20;
+/// ... and this long within a command, or with a deadline, or for an echo: a reset
+/// of the terminal's is seen within it, so the next ATR keeps its limit (40000
+/// clocks: about 8 ms at 4.8 MHz).
+const POLL_MS: u32 = 2;
 /// The time a transmission may take beyond its characters.
 const TX_SLACK_MS: u32 = 20;
 /// The wait for the transmitter to finish (before the rate changes, before the
@@ -95,6 +97,8 @@ const TX_DONE_WAIT_MS: u32 = 50;
 const NULL_ECHO_WAIT_MS: u32 = 20;
 /// The chunk the echo of a transmission is read back in.
 const ECHO_CHUNK: usize = 64;
+/// The latest the ATR may start: this many clocks after RST rose (ISO/IEC 7816-3 8.2).
+const ATR_LIMIT_CLOCKS: u64 = 40_000;
 /// The most bytes of late echo looked for (a few answers' worth).
 const LATE_ECHO_MAX: usize = 1024;
 /// The chunk the echo of NULL bytes is drained in.
@@ -315,6 +319,8 @@ pub(crate) struct Sim {
     /// there instead of being taken for the terminal's bytes; the first byte that is
     /// not the echo ends the wait for the rest.
     late_echo: RefCell<VecDeque<u8>>,
+    /// The session's first transmission, its ATR, is still to go out.
+    atr_due: core::cell::Cell<bool>,
 }
 
 impl Sim {
@@ -341,6 +347,7 @@ impl Sim {
             clk_hz: 0,
             rate: RATE_DEFAULT,
             late_echo: RefCell::new(VecDeque::new()),
+            atr_due: core::cell::Cell::new(false),
         })
     }
 
@@ -416,6 +423,7 @@ impl Sim {
         self.apply_rate();
         self.uart.flush_input();
         self.late_echo.borrow_mut().clear();
+        self.atr_due.set(true);
         SHARED.nulls_sent.store(0, Ordering::Relaxed);
         // the RST latch is not cleared here: it was when RST was seen high, and a
         // pulse during the CLK measurement must end this session
@@ -434,17 +442,19 @@ impl Sim {
         }
         self.uart.wait_tx_done(wait_ticks(TX_DONE_WAIT_MS));
         let mut echo = [0u8; NULL_ECHO_CHUNK];
+        let end = rtos::now_us() + i64::from(NULL_ECHO_WAIT_MS) * 1000;
         loop {
             let left = SHARED.nulls_sent.load(Ordering::Relaxed) as usize;
-            if left == 0 {
+            if left == 0 || self.reset_seen() {
                 break;
             }
-            let n = self.uart.read(&mut echo[..left.min(NULL_ECHO_CHUNK)], wait_ticks(NULL_ECHO_WAIT_MS));
-            if n == 0 {
+            let n = self.uart.read(&mut echo[..left.min(NULL_ECHO_CHUNK)], wait_ticks(POLL_MS));
+            if n > 0 {
+                SHARED.nulls_sent.fetch_sub(n as u32, Ordering::Relaxed);
+            } else if rtos::now_us() > end {
                 self.expect_late_echo(&vec![NULL_BYTE; left]);
                 break;
             }
-            SHARED.nulls_sent.fetch_sub(n as u32, Ordering::Relaxed);
         }
         SHARED.nulls_sent.store(0, Ordering::Relaxed);
     }
@@ -499,22 +509,41 @@ impl Sim {
             if self.reset_seen() {
                 return Err(T0Error::Reset);
             }
+            if self.atr_due.replace(false) {
+                self.check_atr_time();
+            }
             self.uart.write(bytes);
             self.uart.wait_tx_done(wait_ticks(frame_ms));
         }
-        // read back our own echo
+        // read back our own echo (a reset ends the wait: the next ATR cannot wait)
         let mut echo = [0u8; ECHO_CHUNK];
         let mut left = bytes.len();
+        let end = rtos::now_us() + i64::from(frame_ms) * 1000;
         while left > 0 {
-            let n = self.uart.read(&mut echo[..left.min(ECHO_CHUNK)], wait_ticks(frame_ms));
-            if n == 0 {
+            if self.reset_seen() {
+                return Err(T0Error::Reset);
+            }
+            let n = self.uart.read(&mut echo[..left.min(ECHO_CHUNK)], wait_ticks(POLL_MS));
+            if n > 0 {
+                left -= n;
+            } else if rtos::now_us() > end {
                 log::warn!(target: "iso7816", "echo of {left} bytes late or missing (the I/O wiring?)");
                 self.expect_late_echo(&bytes[bytes.len() - left..]);
                 break;
             }
-            left -= n;
         }
         Ok(())
+    }
+
+    /// The ATR goes out now: has it kept the terminal's limit, 40000 clocks after RST
+    /// rose (ISO/IEC 7816-3 8.2)?  A late one is logged: the terminal takes the card for
+    /// mute (other tasks of higher priority, such as Wi-Fi's, held the card task up).
+    fn check_atr_time(&self) {
+        let after_us = RST_EDGE.since_us();
+        let limit_us = (ATR_LIMIT_CLOCKS * 1_000_000 / u64::from(self.timing_clk_hz().max(1))) as u32;
+        if after_us > limit_us / 2 {
+            log::warn!(target: "iso7816", "ATR {after_us} µs after RST rose (the terminal waits {limit_us} µs at most)");
+        }
     }
 
     /// `bytes` were sent, their echo is still to come ([`Sim::late_echo`]).

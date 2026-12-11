@@ -3,7 +3,7 @@
 
 use core::ffi::c_void;
 use core::ptr;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::OnceLock;
 
 use esp_idf_svc::sys;
@@ -91,12 +91,14 @@ pub(crate) fn keep_open_drain(pin: Pin) {
 /// which also wakes a task.
 pub(crate) struct EdgeLatch {
     edge: AtomicBool,
+    /// when the last edge came (µs since boot, its low 32 bits)
+    at_us: AtomicU32,
     task: OnceLock<TaskHandle>,
 }
 
 impl EdgeLatch {
     pub(crate) const fn new() -> EdgeLatch {
-        EdgeLatch { edge: AtomicBool::new(false), task: OnceLock::new() }
+        EdgeLatch { edge: AtomicBool::new(false), at_us: AtomicU32::new(0), task: OnceLock::new() }
     }
 
     /// From now on every edge of `pin` (configured with `any_edge`) sets the
@@ -122,6 +124,13 @@ impl EdgeLatch {
     pub(crate) fn clear(&self) {
         self.edge.store(false, Ordering::Relaxed);
     }
+
+    /// How long ago the last edge came (µs; wrapping after about 71 minutes).
+    pub(crate) fn since_us(&self) -> u32 {
+        // SAFETY: no arguments.
+        let now = unsafe { sys::esp_timer_get_time() } as u32;
+        now.wrapping_sub(self.at_us.load(Ordering::Relaxed))
+    }
 }
 
 /// The interrupt of a pin an [`EdgeLatch`] listens to (only atomics and the
@@ -129,6 +138,8 @@ impl EdgeLatch {
 unsafe extern "C" fn edge_isr(arg: *mut c_void) {
     // SAFETY: the argument is the &'static EdgeLatch of EdgeLatch::listen.
     let latch = unsafe { &*arg.cast::<EdgeLatch>() };
+    // SAFETY: no arguments; esp_timer_get_time may be called from an interrupt.
+    latch.at_us.store(unsafe { sys::esp_timer_get_time() } as u32, Ordering::Relaxed);
     latch.edge.store(true, Ordering::Relaxed);
     if let Some(task) = latch.task.get() {
         task.notify_from_isr();

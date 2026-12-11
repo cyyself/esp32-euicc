@@ -149,6 +149,19 @@ static RUNNING: AtomicBool = AtomicBool::new(false);
 /// The card task, woken by a request while it waits for RST.
 static CARD_TASK: OnceLock<TaskHandle> = OnceLock::new();
 
+/// When the session on the SIM contacts started (ms since boot, wrapping); 0: none runs.
+static SESSION_SINCE_MS: AtomicU32 = AtomicU32::new(0);
+
+fn now_ms() -> u32 {
+    (rtos::now_us() / 1000) as u32
+}
+
+/// How long the session on the SIM contacts has run (ms), if one does.
+pub(crate) fn session_running_ms() -> Option<u32> {
+    let since = SESSION_SINCE_MS.load(Ordering::Acquire);
+    (since != 0).then(|| now_ms().wrapping_sub(since))
+}
+
 /// The sessions of the card's terminal so far: the phone's on the SIM contacts, the
 /// console's and the relay server's.
 static TERMINAL_SESSIONS: AtomicU32 = AtomicU32::new(0);
@@ -291,8 +304,10 @@ impl CardTask {
     fn session(&mut self, sim: &mut Sim, clk_hz: u32) -> T0Error {
         sim.start_session(clk_hz);
         new_terminal_session();
+        SESSION_SINCE_MS.store(now_ms().max(1), Ordering::Release);
         self.euicc.set_terminal_active(true);
         let end = t0::session(self, sim); // sends the ATR, then card_reset()
+        SESSION_SINCE_MS.store(0, Ordering::Release);
         #[cfg(esp_idf_euicc_iso7816_relay)]
         {
             self.relay = None; // the relayed session, if it was one, is over
