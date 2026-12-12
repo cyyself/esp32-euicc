@@ -11,7 +11,7 @@ Plug the SIM adapter into a USB smart-card reader and run [lpac] (default backen
 is PC/SC):
 
 ```sh
-lpac chip info                         # EID 89049032123451234512345678901235, EUICCInfo2
+lpac chip info                         # the EID, EUICCInfo2
 lpac profile download -s testsmdpplus1.example.com -m TS48v5_SAIP2.3_NoBERTLV
 lpac notification process -a -r        # send install notification to the SM-DP+
 lpac profile list

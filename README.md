@@ -8,13 +8,13 @@ as a normal UICC with USIM and ISIM.
 
 ![An ESP32-S3 board wired to a SIM adapter, with NekokoLPA2 on a phone managing it over Bluetooth LE](docs/images/esp32-euicc-nekokolpa2.jpg)
 
-It carries the public **GSMA SGP.26 test certificates** (EID
-`89049032123451234512345678901235`, NIST P-256 and brainpoolP256r1), or an
-identity you provision.
+It carries the public **GSMA SGP.26 test certificates** (NIST P-256 and
+brainpoolP256r1), or an identity you provision.
 
 > SGP.26 test keys are published. Only test infrastructure (osmo-smdpp, SGP.23
 > test SM-DP+s, your own PKI) accepts this card; operators' production SM-DP+s
-> refuse it. Never use test keys in a product.
+> refuse it, so it cannot install the regular profiles operators issue for eSIM
+> phones.
 
 ## Features
 

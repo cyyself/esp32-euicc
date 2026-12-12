@@ -159,7 +159,7 @@ needs to change.
 ## Bring-up checklist
 
 1. Flash, open the console (UART0 at 115200 baud; the ESP32-C6: its USB port), and check the boot log shows
-   `eUICC ready, EID 89049032123451234512345678901235` and the ATR.
+   `eUICC ready` with the card's EID, and the ATR.
 2. Run `selftest`. Expect `selftest: core PASSED`.
    * There is no loopback test of the pin driver: check that the pins are free
      (no other circuit, no strapping/flash pins) and that the

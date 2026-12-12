@@ -6,13 +6,12 @@ UART can change its identity, so physical access is the authorization.
 
 ## Identity
 
-By default the card has the SGP.26 test identity (EID
-`89049032123451234512345678901235`). A provisioned identity replaces it as a
-whole. It consists of one to four credential sets, each with a CI, an EUM and an
-eUICC certificate plus the eUICC private key, all on one curve. The EID is the
-eUICC certificates' subject `serialNumber`: SGP.22 binds the EID to that
-certificate, so a new EID means a new eUICC certificate signed by an EUM key you
-hold.
+By default the card has the SGP.26 test identity. A provisioned identity
+replaces it as a whole. It consists of one to four credential sets, each with a
+CI, an EUM and an eUICC certificate plus the eUICC private key, all on one curve.
+The EID is the eUICC certificates' subject `serialNumber`: SGP.22 binds the EID
+to that certificate, so a new EID means a new eUICC certificate signed by an EUM
+key you hold.
 
 ```sh
 P=/dev/ttyUSB0
@@ -41,7 +40,7 @@ tools/euicc_prov.py -p $P default            # back to the SGP.26 identity
 
   ```sh
   tools/euicc_prov.py pki-init mypki --ein 89049032
-  # eUICC certificates for EID 89049032123451234512345678901235 from mypki's EUM
+  # eUICC certificates for the SGP.26 EID from mypki's EUM
   # (euicc_prov.make_euicc_cert), then:
   S=certs/sgp26-v1.5
   tools/euicc_prov.py -p $P import \
