@@ -112,6 +112,8 @@ The C implementation this was ported from is on branch `legacy-c`.
 
 ## Related Projects
 
+- [Carrier Lab](https://3gpp.cyyself.name/): a guide to building your own
+  cellular network, with an eSIM from esp32-euicc and freersp
 - [Easy IMS](https://github.com/cyyself/easyims)
 - [Easy ePDG DNS](https://github.com/cyyself/easyepdg-dns)
 - [freersp](https://github.com/cyyself/freersp)
