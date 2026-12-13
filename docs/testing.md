@@ -84,7 +84,9 @@ python3 host/tests/fuzz_ble.py host/nble_shell.py --seed 1 --count 1500
     different EIDs, gaps and truncated DER;
   * downloads on both curves with the new identity;
   * that the SGP.26 CI is no longer offered;
-  * persistence, and the way back to SGP.26.
+  * persistence, and the way back to SGP.26;
+  * a random EID signed by the SGP.26 test EUM (`flash_euicc.py`'s default),
+    with downloads from the SGP.26 SM-DP+ on both curves.
 * `stk` (`host/tests/stk_test.py`): the phone's side of the SIM Toolkit menu. It
   covers:
   * SET UP MENU after TERMINAL PROFILE, and no menu without SET UP MENU support;
@@ -331,7 +333,7 @@ port: the S3's USB-UART port, the C6's own USB port. The console log goes to
 ## Regenerating generated sources
 
 ```sh
-python3 -I tools/gen_certs.py                                         # crates/euicc/src/rsp/sgp26_certs.rs, from certs/sgp26-v1.5
+python3 -I tools/gen_certs.py                                         # crates/euicc/src/rsp/sgp26_certs.rs, from certs/sgp26-v3.0
 python3 -I tools/gen_saip_templates.py --pysim /path/to/pysim           # crates/euicc/src/saip/templates.rs
 python3 -I rjcvm/tools/gen_api_tables.py --etsi <ts_102241 attachment>/102241_Annex_B_Export_Files \
     --3gpp <ts_31130 attachment>/31130_Annex_B_Export_Files         # rjcvm/src/jc/api_tables.rs (the Java Card runtime)

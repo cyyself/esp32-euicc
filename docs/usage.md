@@ -144,10 +144,12 @@ tools/check_usim.py -p /dev/ttyUSB0 --ki <ki> --opc <opc> --imsi 001010000000001
 ```
 
 The package contains Ki and OPc, so keep it private. The check uses SQN index
-31, so it does not consume the sequence numbers the network uses. A board with
-its own identity (`flash_euicc.py`, `euicc_prov.py`) needs an SM-DP+ that trusts
-its PKI: copy `~/.esp32-euicc/pki/certs` to `pysim/smdpp-data/<name>` and start
-osmo-smdpp with `-c <name>`.
+31, so it does not consume the sequence numbers the network uses. A board
+flashed with `flash_euicc.py` chains to the SGP.26 test CI, so osmo-smdpp's default
+certificates work. A board with an identity from a PKI of your own
+(`flash_euicc.py --pki`, `euicc_prov.py issue DIR`) needs an SM-DP+ that trusts that
+PKI: copy `DIR/certs` to `pysim/smdpp-data/<name>` and start osmo-smdpp with
+`-c <name>`.
 
 On the network side (Open5GS), add the subscriber with the same IMSI, K and
 OPc (type OPc, not OP), AMF 8000. Set the core and the RAN to PLMN 001/01, the

@@ -8,10 +8,12 @@ certificate, signed by an EUM key you hold.  The SGP.26 test identity stays
 built in (`default`).
 
   euicc_prov.py -p PORT id
-  euicc_prov.py pki-init DIR                  # your own test CI + EUM + SM-DP+ certs
-  euicc_prov.py -p PORT issue DIR [--eid E | --eid-prefix P]
-        key generated on the card, eUICC certificate signed with DIR's EUM key;
+  euicc_prov.py -p PORT issue [DIR] [--eid E | --eid-prefix P]
+        key generated on the card, eUICC certificate signed with an EUM key: by
+        default the SGP.26 test EUM (certs/sgp26-v3.0, EIN 89049032, under the
+        SGP.26 test CI every SGP.26 test SM-DP+ trusts), or DIR's (pki-init);
         without --eid the EID is the EUM's EIN + the board's MAC address
+  euicc_prov.py pki-init DIR                  # your own test CI + EUM + SM-DP+ certs
   euicc_prov.py -p PORT import --set ci.der,eum.der,euicc.der,sk.pem [--set ...]
   euicc_prov.py -p PORT default               # back to the SGP.26 identity
   euicc_prov.py -p PORT ble [protocol P | name N | password W]   # BLE settings
@@ -40,6 +42,11 @@ CURVES = {'nist': (ec.SECP256R1, 'NIST'), 'brp': (ec.BrainpoolP256R1, 'BRP')}
 # SGP.26 range (89049032) or with real EIDs
 DEFAULT_EIN = '89999000'
 EUM_ORG = 'esp32-euicc Test EUM'
+# the GSMA SGP.26 test CI and EUM (certificates and the published keys), flat: the
+# default EUM of `issue` and of flash_euicc.py; the eUICC certificates issued with it
+# are written to BOARDS_DIR, not into the repository
+SGP26_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'certs', 'sgp26-v3.0')
+BOARDS_DIR = os.path.join(os.path.expanduser('~'), '.esp32-euicc', 'boards')
 SMDP_OID = '2.999.10'                    # registeredID of the test SM-DP+ (as in SGP.26)
 CHUNK = 500                              # certificate bytes per console line
 
@@ -224,16 +231,26 @@ def pki_init(d, curves=('nist', 'brp'), ein=DEFAULT_EIN, force=False):
                 w(sub + 'SK_S_SM_%s_ECDSA_%s.pem' % (name, tag), _pem_key(k))
 
 
+def _eum_dir(d):
+    """where a PKI keeps its CI and EUM: DIR/eum (pki-init), or DIR itself (certs/sgp26-v3.0)"""
+    return os.path.join(d, 'eum') if os.path.isdir(os.path.join(d, 'eum')) else d
+
+
 def load_pki(d, curve):
     tag = CURVES[curve][1]
-    r = lambda n: open(os.path.join(d, 'eum', n), 'rb').read()  # noqa: E731
+    r = lambda n: open(os.path.join(_eum_dir(d), n), 'rb').read()  # noqa: E731
     return (x509.load_der_x509_certificate(r('CERT_CI_ECDSA_%s.der' % tag)),
             x509.load_der_x509_certificate(r('CERT_EUM_ECDSA_%s.der' % tag)),
             serialization.load_pem_private_key(r('SK_EUM_ECDSA_%s.pem' % tag), None))
 
 
 def pki_curves(d):
-    return [c for c, (_, tag) in CURVES.items() if os.path.exists(os.path.join(d, 'eum', 'CERT_EUM_ECDSA_%s.der' % tag))]
+    return [c for c, (_, tag) in CURVES.items()
+            if os.path.exists(os.path.join(_eum_dir(d), 'SK_EUM_ECDSA_%s.pem' % tag))]
+
+
+def is_sgp26(d):
+    return os.path.realpath(d) == os.path.realpath(SGP26_DIR)
 
 
 # ------------------------------------------------------------- console -----
@@ -308,11 +325,13 @@ def provision(con, sets):
     return con.run('prov commit')
 
 
-def issue(con, pki_dir, eid=None, eid_prefix=None):
-    """generate the keys on the card and sign its eUICC certificates with the EUM key"""
+def issue(con, pki_dir=SGP26_DIR, eid=None, eid_prefix=None, out_dir=None):
+    """generate the keys on the card and sign its eUICC certificates with the EUM key;
+    the certificates are written to out_dir (default: the PKI's directory, BOARDS_DIR
+    for the SGP.26 EUM)"""
     curves = pki_curves(pki_dir)
     if not curves:
-        raise SystemExit('no EUM in %s (run pki-init first)' % pki_dir)
+        raise SystemExit('no EUM key in %s (an EUM: pki-init)' % pki_dir)
     ein = eum_ein(load_pki(pki_dir, curves[0])[1]) or ''
     if eid is None:
         eid = eid_from_mac(card_mac(con), eid_prefix or ein or DEFAULT_EIN)
@@ -334,8 +353,10 @@ def issue(con, pki_dir, eid=None, eid_prefix=None):
     except Exception:
         con.run('prov abort')
         raise
+    out_dir = out_dir or (BOARDS_DIR if is_sgp26(pki_dir) else pki_dir)
+    os.makedirs(out_dir, exist_ok=True)
     for c, cert in certs:
-        with open(os.path.join(pki_dir, 'CERT_EUICC_%s_%s.der' % (eid, CURVES[c][1])), 'wb') as f:
+        with open(os.path.join(out_dir, 'CERT_EUICC_%s_%s.der' % (eid, CURVES[c][1])), 'wb') as f:
             f.write(_der(cert))
     return eid, reply
 
@@ -365,8 +386,9 @@ def main():
     p.add_argument('dir')
     p.add_argument('--curves', default='nist,brp')
     p.add_argument('--ein', default=DEFAULT_EIN, help='8-digit EID prefix the EUM may issue')
-    p = sub.add_parser('issue', help='new key on the card + eUICC certificate from your EUM')
-    p.add_argument('dir')
+    p = sub.add_parser('issue', help='new key on the card + eUICC certificate from an EUM')
+    p.add_argument('dir', nargs='?', default=SGP26_DIR,
+                   help='the EUM: a pki-init directory (default: the SGP.26 test EUM, certs/sgp26-v3.0)')
     p.add_argument('--eid', help='32-digit EID (default: derived from the MAC address)')
     p.add_argument('--eid-prefix', help='up to 15 digits before the MAC part (default: the EUM\'s EIN)')
     p = sub.add_parser('import', help='import complete credential sets')

@@ -122,7 +122,7 @@ def multi_ci(new_card, testdata, pki, eid, upp):
     """One EID under several CIs: the SGP.26 test sets (their keys are public)
     and a test PKI whose EUM may issue the SGP.26 EIN. SM-DP+s of either PKI
     authenticate the card, each through its own credential set."""
-    sgp26 = os.path.join(HERE, '..', '..', 'certs', 'sgp26-v1.5')
+    sgp26 = os.path.join(HERE, '..', '..', 'certs', 'sgp26-v3.0')
     rd = lambda *p: open(os.path.join(*p), 'rb').read()  # noqa: E731
     P.pki_init(pki, ein=eid[:8])
     sets = []
@@ -157,6 +157,34 @@ def multi_ci(new_card, testdata, pki, eid, upp):
     assert get_eid(card) == eid and sorted(ci_lists(card)) == sorted(skis)
     card.close()
     print('ok: one EID under 4 CIs (SGP.26 + a test PKI, both curves): every SM-DP+ downloads (persisted)')
+
+
+def sgp26_eum(new_card, testdata, out_dir, sgp26_eid, upp):
+    """flash_euicc.py's default: a random EID of its own, the key generated on the card,
+    the eUICC certificates signed by the SGP.26 test EUM (its published key in
+    certs/sgp26-v3.0). The SGP.26 SM-DP+ downloads to it on both curves."""
+    import secrets
+    card = new_card()
+    card.reset()
+    con = Con(card)
+    eid = P.eid_complete('89049032' + ''.join(secrets.choice('0123456789') for _ in range(22)))
+    assert eid != sgp26_eid
+    _, out = P.issue(con, P.SGP26_DIR, eid, out_dir=out_dir)
+    assert 'identity: provisioned' in out and ('EID ' + eid) in out, out
+    assert get_eid(card) == eid
+    assert os.path.exists(os.path.join(out_dir, 'CERT_EUICC_%s_NIST.der' % eid))
+    for curve in ('NIST', 'BRP'):
+        dp = E.SmDp(testdata, curve)
+        (rt, rv), _ = E.download(card, dp, upp)
+        assert rt == 0xA0, 'install failed: %s' % rv.hex()
+        assert dp.eid.hex() == eid
+        assert E.es10_result(card, E.tlv(0xBF33, E.tlv(0x5A, dp.iccid))) == b'\x00'
+        assert E.handle_notifications(card, dp) == ['install', 'delete']
+    out = con.run('prov default')
+    assert get_eid(card) == sgp26_eid
+    card.cmd('FLUSH')
+    card.close()
+    print('ok: random EID %s under the SGP.26 test EUM: the SGP.26 SM-DP+ downloads (NIST, BRP)' % eid)
 
 
 def main():
@@ -258,6 +286,7 @@ def main():
         card.close()
         print('ok: back to the SGP.26 identity (persisted); SGP.26 SM-DP+ works again')
 
+        sgp26_eum(new_card, args.testdata, os.path.join(tmp, 'boards'), sgp26_eid, upp)
         multi_ci(new_card, args.testdata, os.path.join(tmp, 'multi'), sgp26_eid, upp)
         ok = True
     finally:

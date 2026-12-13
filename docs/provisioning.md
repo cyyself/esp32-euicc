@@ -16,9 +16,10 @@ key you hold.
 ```sh
 P=/dev/ttyUSB0
 tools/euicc_prov.py -p $P id                 # current identity, MAC, EID
-tools/euicc_prov.py pki-init mypki           # your own test CI + EUM + SM-DP+ certificates
-tools/euicc_prov.py -p $P issue mypki        # key generated on the card, EID = EIN + MAC
-tools/euicc_prov.py -p $P issue mypki --eid 89999000...   # or a given EID (within the EUM's EIN)
+tools/euicc_prov.py -p $P issue              # key generated on the card, signed by the SGP.26 test EUM, EID = 89049032 + MAC
+tools/euicc_prov.py -p $P issue --eid 89049032...   # or a given EID (within the EUM's EIN)
+tools/euicc_prov.py pki-init mypki           # or your own test CI + EUM + SM-DP+ certificates
+tools/euicc_prov.py -p $P issue mypki        # signed by mypki's EUM
 tools/euicc_prov.py -p $P import --set ci.der,eum.der,euicc.der,sk.pem [--set ...]
 tools/euicc_prov.py -p $P default            # back to the SGP.26 identity
 ```
@@ -34,7 +35,7 @@ tools/euicc_prov.py -p $P default            # back to the SGP.26 identity
   set they were made with.
 * **Several CIs:** the sets of one identity may come from different PKIs. The
   card lists every set's CI in EUICCInfo1/2 and uses the set of the CI the
-  SM-DP+ picks. The SGP.26 test keys are public (`certs/sgp26-v1.5`), so one
+  SM-DP+ picks. The SGP.26 test keys are public (`certs/sgp26-v3.0`), so one
   card can serve both SGP.26 test SM-DP+s and your own: keep the SGP.26 EID and
   add sets from a test PKI whose EUM may issue the SGP.26 EIN:
 
@@ -42,7 +43,7 @@ tools/euicc_prov.py -p $P default            # back to the SGP.26 identity
   tools/euicc_prov.py pki-init mypki --ein 89049032
   # eUICC certificates for the SGP.26 EID from mypki's EUM
   # (euicc_prov.make_euicc_cert), then:
-  S=certs/sgp26-v1.5
+  S=certs/sgp26-v3.0
   tools/euicc_prov.py -p $P import \
       --set $S/CERT_CI_ECDSA_NIST.der,$S/CERT_EUM_ECDSA_NIST.der,$S/CERT_EUICC_ECDSA_NIST.der,$S/SK_EUICC_ECDSA_NIST.pem \
       --set $S/CERT_CI_ECDSA_BRP.der,$S/CERT_EUM_ECDSA_BRP.der,$S/CERT_EUICC_ECDSA_BRP.der,$S/SK_EUICC_ECDSA_BRP.pem \
@@ -52,7 +53,12 @@ tools/euicc_prov.py -p $P default            # back to the SGP.26 identity
 
   `host/tests/provisioning_test.py` checks such an identity against SM-DP+s of
   both PKIs.
-* **The test PKI:** `pki-init` writes the EUM with an EIN (EID prefix)
+* **The SGP.26 test EUM:** SGP.26 publishes the private key of its test EUM
+  (EIN `89049032`) along with the certificates; `certs/sgp26-v3.0` has it. `issue`
+  without a directory (and `flash_euicc.py`) signs with it, so a board gets an EID
+  and a key of its own and still works with every SGP.26 test SM-DP+. The eUICC
+  certificates it issues are written to `~/.esp32-euicc/boards`.
+* **Your own test PKI:** `pki-init` writes the EUM with an EIN (EID prefix)
   constraint, as SGP.26 does; osmo-smdpp checks it. The default EIN is
   `89999000`: "country code" 999 is reserved in ITU-T E.164 and assigned to
   nobody, so these test EIDs cannot collide with GSMA's SGP.26 range (`89049032`)

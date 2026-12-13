@@ -712,7 +712,7 @@ pub(crate) mod tests {
         assert!(!e.identity.is_provisioned());
         assert_eq!(e.identity.credentials().len(), 2);
         assert_eq!(hex::encode(e.identity.eid()), "89049032123451234512345678901235");
-        // the generated tables are the files of certs/sgp26-v1.5
+        // the generated tables are the files of certs/sgp26-v3.0
         let files = crate::rsp::cert::tests::certs();
         let id = &e.identity;
         for (i, c) in id.credentials().iter().enumerate() {

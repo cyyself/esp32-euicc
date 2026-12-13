@@ -93,21 +93,24 @@ own USB port) and every board gets its own identity.
 
 ```sh
 tools/flash_euicc.py -p /dev/ttyUSB0           # an ESP32-S3; an ESP32-C6: --chip esp32c6
-#   EID           89999000380603920938366864612670
+#   EID           89049032…  (random, of this board)
 #   BLE           BLE-eSIM-ESP32-86855A (BLE-eSIM)
 #   BLE password  85363647
 ```
 
 It erases the eUICC state and the system NVS (`--keep-data` skips that, and then
 also keeps the board's identity and BLE passwords) and flashes bootloader,
-partition table and app of the release build. It then issues a **random EID**: the key
-is generated on the card, and the eUICC certificate is signed by a local test
-PKI, created on first use in `~/.esp32-euicc/pki` and reused afterwards. Last,
-it sets a **random BLE password**. The values are printed and saved in
-`~/.esp32-euicc/pki/boards/<EID>.json`.
-* **Options:** `--eid-from-mac` (EID = the EUM's EIN + MAC), `--eid E`,
-  `--password P`, `--sgp26` (the SGP.26 test identity), `--build DIR` (the
-  images from another build directory).
+partition table and app of the release build. It then issues a **random EID** (`89049032…`): the key
+is generated on the card, and the eUICC certificate is signed by the **GSMA SGP.26
+test EUM**, whose key SGP.26 publishes (`certs/sgp26-v3.0`). The board so chains to
+the SGP.26 test CI, which every SGP.26 test SM-DP+ trusts, with an EID and a key of
+its own. Last, it sets a **random BLE password**. The values are printed and saved
+in `~/.esp32-euicc/boards/<EID>.json`.
+* **Options:** `--eid-from-mac` (EID = `89049032` + MAC), `--eid E` (starting
+  with `89049032`), `--password P`, `--sgp26` (the built-in SGP.26 test identity:
+  the same EID and key on every board), `--pki DIR` (the EUM of a PKI of your own,
+  `tools/euicc_prov.py pki-init`), `--build DIR` (the images from another build
+  directory), `-b 115200` (a USB-UART that drops data at the default 460800).
 * **Updating** a board's firmware: flash only the app, `esptool.py write_flash 0x10000
   firmware/esp32s3/target/xtensa-esp32s3-espidf/release/esp32-euicc-fw.bin` (ESP32-C6:
   `firmware/esp32c6/target/riscv32imac-esp-espidf/release/esp32-euicc-fw.bin`; nothing erased).
@@ -117,9 +120,10 @@ it sets a **random BLE password**. The values are printed and saved in
   The stored data keeps its format, also from the C firmware (branch `legacy-c`):
   the identity, profiles, applets, BLE and menu settings stay (the toolkit
   registry and applet access domains excepted, see [features.md](features.md#not-implemented)).
-* **SM-DP+:** a board with its own EID needs an SM-DP+ that trusts that PKI.
-  For osmo-smdpp, copy `~/.esp32-euicc/pki/certs` to `pysim/smdpp-data/<name>`
-  and start it with `-c <name>`.
+* **SM-DP+:** any SGP.26 test SM-DP+ (osmo-smdpp with its default certificates,
+  freersp). A board flashed with `--pki DIR` needs one that trusts that PKI: for
+  osmo-smdpp, copy `DIR/certs` to `pysim/smdpp-data/<name>` and start it with
+  `-c <name>`.
 
 ## Memory: PSRAM is optional
 

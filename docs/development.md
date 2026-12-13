@@ -58,7 +58,7 @@ partitions-large-app.csv  the default partition table (CONFIG_EUICC_LAYOUT_LARGE
 partitions.csv         the standard (older) one; firmware/env.sh hands it to ESP-IDF
 host/                  Python around the core: pyeuicc.py (ctypes binding, port layer),
                        euicc_shell.py, ccid_twin.py, nble_shell.py, tests/
-certs/sgp26-v1.5/      GSMA SGP.26 v1.5 (2024 package) eUICC/EUM/CI test files
+certs/sgp26-v3.0/      GSMA SGP.26 v3.0 (Variant O) eUICC/EUM/CI test files
 tools/                 generators, lpac bridge, provisioning (euicc_prov.py, flash_euicc.py),
                        BLE clients (linklan_client.py, nble_client.py, bleapdu_client.py),
                        iso7816_relay.py (the relay's computer side, trace.md),

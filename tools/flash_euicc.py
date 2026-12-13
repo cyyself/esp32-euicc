@@ -11,11 +11,13 @@ own identity.
 2. flashes bootloader, partition table and app (firmware/mkimage.sh: bootloader.bin,
    partitions.bin, esp32-euicc-fw.bin in firmware/<chip>/target/<Rust target>/release,
    or the directory given with --build),
-3. issues a random EID: key generated on the card, eUICC certificates signed by a
-   local test PKI (created on first use, default ~/.esp32-euicc/pki),
+3. issues a random EID (89049032...): key generated on the card, eUICC certificates
+   signed by the GSMA SGP.26 test EUM (certs/sgp26-v3.0: its key is published with
+   SGP.26), so the board chains to the SGP.26 test CI that every SGP.26 test SM-DP+
+   trusts, with an EID and a key of its own,
 4. sets a random BLE password for each advertised BLE protocol that has one
    (9eSIM, BLE-eSIM; ESTKme, ESTKme RED and BeeSIM have none),
-5. prints and saves the result (PKI/boards/<EID>.json).
+5. prints and saves the result (~/.esp32-euicc/boards/<EID>.json).
 
 --keep-data keeps the board as it is: nothing erased (a board whose card data sits
 elsewhere in the new layout, standard or large-app, gets it moved there, and its old
@@ -23,12 +25,13 @@ place erased; a board whose partition table has no card data is refused), its BL
 (unless --password is given), and so does its identity (unless --eid /
 --eid-from-mac / --sgp26 is given; replacing an identity the board was given
 needs --replace-identity: its key exists only on the board).  The board's record
-in PKI/boards/ is updated, not replaced.
+is updated, not replaced.
 
-A board with its own EID only works with an SM-DP+ that trusts that PKI: for
-osmo-smdpp, copy PKI/certs to pysim/smdpp-data/<name> and start it with -c <name>.
---sgp26 gives the board the built-in SGP.26 test identity (works with every SGP.26
-test SM-DP+).
+--sgp26 gives the board the built-in SGP.26 test identity instead: the SGP.26
+EID and the key published with SGP.26, the same on every board.  --pki DIR signs with the EUM of your own PKI (tools/euicc_prov.py
+pki-init; never created here): such a board only works with an SM-DP+ that trusts
+that PKI (osmo-smdpp: copy DIR/certs to pysim/smdpp-data/<name>, start it with
+-c <name>); its records go to DIR/boards.
 
 Needs esptool, pyserial and cryptography (pip install esptool pyserial cryptography).
 Use the board's console port: on the ESP32-S3 its USB-UART port (UART0; the native
@@ -50,7 +53,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import euicc_prov as P  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_PKI = os.path.join(os.path.expanduser('~'), '.esp32-euicc', 'pki')
 
 
 def data_partitions(table_bin):
@@ -168,12 +170,15 @@ def main():
     ap.add_argument('--build',
                     help='directory with bootloader.bin, partitions.bin and esp32-euicc-fw.bin '
                          '(default: the chip\'s release build, firmware/mkimage.sh <chip>)')
-    ap.add_argument('--pki', default=DEFAULT_PKI, help='test PKI directory (created if missing)')
+    ap.add_argument('--pki', default=P.SGP26_DIR,
+                    help='the EUM that signs the board\'s certificate: a directory from euicc_prov.py pki-init '
+                         '(default: the SGP.26 test EUM, certs/sgp26-v3.0)')
     ap.add_argument('-b', '--baud', type=int, default=460800)
     ap.add_argument('--keep-data', action='store_true', help='do not erase the eUICC state')
     ap.add_argument('--no-flash', action='store_true', help='only provision an already flashed board')
     g = ap.add_mutually_exclusive_group()
-    g.add_argument('--sgp26', action='store_true', help='keep the SGP.26 test identity')
+    g.add_argument('--sgp26', action='store_true',
+                   help='the built-in SGP.26 test identity (one EID for every board) instead of an EID of its own')
     g.add_argument('--eid', help='this EID instead of a random one')
     g.add_argument('--eid-from-mac', action='store_true', help='EID = EIN + MAC instead of random')
     ap.add_argument('--password', help='this BLE password instead of a random one '
@@ -188,6 +193,15 @@ def main():
                          'or 6 hex digits (9eSIM)')
     if a.eid and not P.eid_valid(a.eid):
         raise SystemExit('--eid: not a valid EID (32 digits, ISO 7064 MOD 97-10 check digits)')
+    own_pki = not P.is_sgp26(a.pki)
+    if not a.sgp26:
+        if not P.pki_curves(a.pki):
+            raise SystemExit('--pki %s: no EUM key there (SK_EUM_ECDSA_NIST.pem / _BRP.pem; a PKI of your own: '
+                             'tools/euicc_prov.py pki-init)' % a.pki)
+        ein = P.eum_ein(P.load_pki(a.pki, P.pki_curves(a.pki)[0])[1])
+        if a.eid and ein and not a.eid.startswith(ein):
+            raise SystemExit('--eid: the EUM of %s only issues EIDs starting with %s' % (a.pki, ein))
+    records = os.path.join(a.pki, 'boards') if own_pki else P.BOARDS_DIR
 
     build = os.path.abspath(a.build or release_build(a.chip))
     if not a.no_flash:
@@ -277,13 +291,11 @@ def main():
             ident = con.run('id')
             eid = [l[4:] for l in ident if l.startswith('EID ')][0]
         else:
-            if not P.pki_curves(a.pki):
-                print('creating the test PKI in %s' % a.pki)
-                P.pki_init(a.pki)
-            ein = P.eum_ein(P.load_pki(a.pki, P.pki_curves(a.pki)[0])[1]) or P.DEFAULT_EIN
+            ein = ein or P.DEFAULT_EIN
             eid = a.eid or (P.eid_from_mac(mac, ein) if a.eid_from_mac else random_eid(ein))
-            print('issuing EID %s (key generated on the card) ...' % eid)
-            P.issue(con, a.pki, eid)
+            print('issuing EID %s (key generated on the card, certificate from the %s) ...'
+                  % (eid, 'EUM of %s' % a.pki if own_pki else 'SGP.26 test EUM'))
+            P.issue(con, a.pki, eid, out_dir=records)
         def ble_settings():
             return {l.split(' ', 1)[0]: l.split(' ', 1)[1] for l in con.run('ble') if ' ' in l}
         # every advertised protocol (the primary first): a random password where it has one
@@ -309,13 +321,14 @@ def main():
 
     board = {'eid': eid, 'mac': mac.hex(':'), 'ble_protocol': protocol, 'ble_name': name, 'ble_password': password,
              'ble': ble,
-             'identity': 'SGP.26' if a.sgp26 else 'test PKI %s' % os.path.abspath(a.pki),
+             'identity': ('SGP.26' if a.sgp26 else 'test PKI %s' % os.path.abspath(a.pki) if own_pki
+                          else 'own EID, SGP.26 test EUM'),
              'date': datetime.datetime.now().isoformat(timespec='seconds')}
     if keep_identity:
         board['identity'] = 'kept (as on the board)'
     if not a.sgp26:
-        os.makedirs(os.path.join(a.pki, 'boards'), exist_ok=True)
-        rec = os.path.join(a.pki, 'boards', '%s.json' % eid)
+        os.makedirs(records, exist_ok=True)
+        rec = os.path.join(records, '%s.json' % eid)
         if keep_identity and os.path.exists(rec):
             # the board's record: its identity entry stays, the BLE settings are refreshed
             try:
@@ -334,6 +347,7 @@ def main():
         print('  BLE password  %s' % (b['password'] or 'none (the protocol has no authentication)'))
     if not a.sgp26:
         print('  record        %s' % rec)
+    if not a.sgp26 and own_pki:
         print('  SM-DP+ certs  %s/certs (osmo-smdpp: smdpp-data/<name> + -c <name>)' % os.path.abspath(a.pki))
     return 0
 

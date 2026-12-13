@@ -54,10 +54,12 @@ shared sources in `firmware/src`:
 ```sh
 cd firmware/esp32s3 && . ../env.sh             # or firmware/esp32c6
 cargo build --release && ../mkimage.sh         # target/xtensa-esp32s3-espidf/release/esp32-euicc-fw.bin
-cd ../.. && tools/flash_euicc.py -p /dev/ttyUSB0   # (--chip esp32c6) erases the card, flashes, gives the board its own EID and BLE password
+cd ../.. && tools/flash_euicc.py -p /dev/ttyUSB0   # (--chip esp32c6) erases the card, flashes, gives the board its own EID (SGP.26 test EUM) and BLE password
 ```
 
-`flash_euicc.py --sgp26` keeps the SGP.26 test identity instead. To update the
+The EID is random and the board's own, under the SGP.26 test CI, so SGP.26 test
+SM-DP+s (osmo-smdpp, freersp) accept it; `flash_euicc.py --sgp26` keeps the shared
+SGP.26 test identity instead. To update the
 firmware later without touching the card's data, flash only the app at 0x10000
 (a board flashed with the older standard layout: see
 [building.md](docs/building.md#flashing-a-board) first).
@@ -103,7 +105,7 @@ firmware/            the firmware: ISO 7816 driver, NVS storage, USB CCID, BLE, 
                      a folder per chip: esp32s3, esp32c6, esp32c3 (QEMU only)
 host/                Python around the core: shells, the CCID twin, the test suites
 tools/               provisioning, profile and certificate generators, lpac bridge, BLE clients
-certs/sgp26-v1.5/    the GSMA SGP.26 test certificates
+certs/sgp26-v3.0/    the GSMA SGP.26 test certificates
 rjcvm/               the Java Card runtime (optional git submodule)
 docs/                the documentation
 ```
