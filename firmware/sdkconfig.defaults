@@ -54,8 +54,9 @@ CONFIG_PTHREAD_TASK_STACK_SIZE_DEFAULT=8192
 
 # The eUICC options (menu "ESP32 eUICC", components/euicc_config/Kconfig.projbuild):
 # the board's values where they differ from the menu's defaults.  The SGP.26 test
-# identity goes with the SGP.26 test root SM-DS.
-CONFIG_EUICC_ROOT_SMDS="testrootsmds.example.com"
+# identity goes with an SM-DP+ and SM-DS of the SGP.26 test CI: freersp's public ones.
+CONFIG_EUICC_DEFAULT_SMDP="smdp-sgp26.rsp.cyyself.name"
+CONFIG_EUICC_ROOT_SMDS="smds-sgp26.rsp.cyyself.name"
 
 # The UART's interrupt in IRAM: it runs during a flash write (NVS, the PHY calibration
 # Wi-Fi saves at each start), so the echo of what the card sends on the SIM contacts

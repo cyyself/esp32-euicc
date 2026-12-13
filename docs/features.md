@@ -71,7 +71,9 @@ How to use each part: [usage.md](usage.md).
       DATA on the ISD-R gives `6982`;
     * the GlobalPlatform issuer security domain (`A000000151000000`) is
       selectable;
-    * the default root SM-DS is `lpa.ds.gsma.com`.
+    * the default SM-DP+ is `smdp-sgp26.rsp.cyyself.name` and the root SM-DS
+      `smds-sgp26.rsp.cyyself.name` (freersp's, SGP.26 test CI; `CONFIG_EUICC_DEFAULT_SMDP`,
+      `CONFIG_EUICC_ROOT_SMDS`).
 * **RSP crypto**: SM-DP+ certificate chain checks against the SGP.26 CI, ECDSA
   (TR-03111 r‖s), ECKA-DH + X9.63 KDF, BSP/SCP03t (AES-CBC, CMAC chaining,
   ReplaceSessionKeys), signed ProfileInstallationResult and notifications.
