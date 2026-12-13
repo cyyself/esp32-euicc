@@ -2,9 +2,9 @@
 
 The Java Card runtime is [rjcvm](../rjcvm/README.md), a
 host-independent Java Card 3.0.x runtime kept in its own repository and mounted
-as the git submodule `rjcvm/` (not public yet). esp32-euicc builds with it
-when the submodule is checked out (`git submodule update --init rjcvm`,
-which needs access to that repository); without it the card works the same,
+as the git submodule `rjcvm/` (<https://github.com/cyyself/rjcvm>). esp32-euicc
+builds with it when the submodule is checked out (`git submodule update --init
+rjcvm`); without it the card works the same,
 without applets.
 
 ## How the card embeds it

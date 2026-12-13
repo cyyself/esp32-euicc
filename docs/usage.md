@@ -359,9 +359,9 @@ Quick Transfer" (Apple, Google) additionally uses operator entitlement servers
 The Java Card runtime is [rjcvm](../rjcvm/README.md): a
 host-independent Java Card 3.0.x runtime (VM, API natives, GlobalPlatform card
 content management, the ETSI / 3GPP UICC toolkit, file access and SUCI APIs),
-kept in its own repository and mounted as the git submodule `rjcvm/` (not
-public yet). The builds use it when it is checked out (`git submodule update
---init rjcvm`, which needs access to that repository); without it, or with
+kept in its own repository (<https://github.com/cyyself/rjcvm>) and mounted as
+the git submodule `rjcvm/`. The builds use it when it is checked out (`git
+submodule update --init rjcvm`); without it, or with
 `EUICC_NO_JAVACARD=1` in the environment, the card has no applets. The card
 implements the runtime's `Host` trait (`crates/euicc/src/javacard/mod.rs`, through the
 `crates/rjcvm` crate); the details, the applets in profiles, RAM over OTA

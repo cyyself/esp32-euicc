@@ -66,7 +66,7 @@ tools/                 generators, lpac bridge, provisioning (euicc_prov.py, fla
                        only), trace_pcap.py (the console's APDU trace as a pcapng stream)
 docs/                  features, hardware (wiring, voltage levels), building, provisioning, usage,
                        testing, trace, javacard, javacard-diff, development (this file)
-rjcvm/                 git submodule (optional, not public yet): rjcvm, the Java Card
+rjcvm/                 git submodule (optional): rjcvm, the Java Card
                        runtime, its API description (api/), its tools (cap2ijc.py,
                        jc_exp.py, api_probe.py, gen_api_tables.py) and docs
 host/testdata/javacard Java Card test applets (sources, CAP, load files), the SAIP samples

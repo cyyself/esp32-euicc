@@ -35,8 +35,8 @@ brainpoolP256r1), or an identity you provision.
 * **In a phone:** a SIM Toolkit menu to switch profiles and control Bluetooth,
   and ARA-M rules so Android LPA apps can reach the eUICC.
 * **Java Card applets** from profile packages and RAM, with the UICC toolkit
-  API: optional, through the [rjcvm](rjcvm/README.md) runtime (the `rjcvm/`
-  submodule, not public yet).
+  API: optional, through the [rjcvm](https://github.com/cyyself/rjcvm) runtime
+  (the `rjcvm/` submodule: `git submodule update --init rjcvm`).
 
 The full list, what is not implemented, security notes and the specifications
 used: [docs/features.md](docs/features.md).
@@ -119,6 +119,7 @@ The C implementation this was ported from is on branch `legacy-c`.
 - [Easy IMS](https://github.com/cyyself/easyims)
 - [Easy ePDG DNS](https://github.com/cyyself/easyepdg-dns)
 - [freersp](https://github.com/cyyself/freersp)
+- [rjcvm](https://github.com/cyyself/rjcvm): the Java Card runtime
 
 ## License
 
