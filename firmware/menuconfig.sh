@@ -23,7 +23,7 @@ fi
 TRIPLE=$(sed -n 's/^target = "\(.*\)"/\1/p' "$FW/$CHIP/.cargo/config.toml")
 T="${CARGO_TARGET_DIR:-$FW/$CHIP/target}/$TRIPLE/release"
 # the build's ESP-IDF project (the newest, should esp-idf-sys have left others)
-OUT=$(ls -td "$T"/build/esp-idf-sys-*/out 2>/dev/null | head -n 1)
+OUT=$(ls -td "$T"/build/esp-idf-sys-*/out "$T"/build/esp-idf-sys/*/out 2>/dev/null | head -n 1)
 if [ -z "$OUT" ] || [ ! -f "$OUT/build/build.ninja" ]; then
     echo "$T: no build (cargo build --release in $FW/$CHIP first, in the env.sh environment)" >&2
     exit 2

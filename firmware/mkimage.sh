@@ -17,8 +17,9 @@ if [ ! -f "$FW/$CHIP/.cargo/config.toml" ]; then
 fi
 TRIPLE=$(sed -n 's/^target = "\(.*\)"/\1/p' "$FW/$CHIP/.cargo/config.toml")
 T="${CARGO_TARGET_DIR:-$FW/$CHIP/target}/$TRIPLE/release"   # (a build in another target directory: CARGO_TARGET_DIR)
-# the layout of the build: its resolved sdkconfig (the newest, should esp-idf-sys have left others)
-SDKCONFIG=$(ls -t "$T"/build/esp-idf-sys-*/out/sdkconfig 2>/dev/null | head -n 1)
+# the layout of the build: its resolved sdkconfig (the newest, should esp-idf-sys have left others;
+# build/esp-idf-sys-<hash>, or build/esp-idf-sys/<hash> with cargo's newer build-dir layout)
+SDKCONFIG=$(ls -t "$T"/build/esp-idf-sys-*/out/sdkconfig "$T"/build/esp-idf-sys/*/out/sdkconfig 2>/dev/null | head -n 1)
 if [ -z "$SDKCONFIG" ]; then
     echo "$T: no build (cargo build --release in $FW/$CHIP first)" >&2
     exit 2
