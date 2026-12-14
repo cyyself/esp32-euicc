@@ -36,7 +36,12 @@ brainpoolP256r1), or an identity you provision.
   and ARA-M rules so Android LPA apps can reach the eUICC.
 * **Java Card applets** from profile packages and RAM, with the UICC toolkit
   API: optional, through the [rjcvm](https://github.com/cyyself/rjcvm) runtime
-  (the `rjcvm/` submodule: `git submodule update --init rjcvm`).
+  (freeEUICC's `rjcvm/` submodule: `git submodule update --init --recursive`).
+* **A standard eUICC too:** the card itself is
+  [freeEUICC](https://github.com/cyyself/freeEUICC) (the `freeEUICC/` submodule),
+  a standard eUICC in software that this board adds its menu, ARA-M, the dummy
+  profile, BLE and its transports to; `stk off` and `aram off` on the console
+  leave the standard card.
 
 The full list, what is not implemented, security notes and the specifications
 used: [docs/features.md](docs/features.md).
@@ -99,14 +104,15 @@ password.
 ## Repository layout
 
 ```
-crates/euicc/        the eUICC core (Rust, no_std + alloc), hardware-independent
-crates/euicc-host/   the core as a C library for the Python tests
+freeEUICC/           the standard eUICC (git submodule): UICC, USIM/ISIM, RSP, OTA, Java Card
+crates/euicc/        the board's card on it (Rust, no_std + alloc): the SIM Toolkit menu, ARA-M,
+                     the dummy profile, BLE management, the console, T=0/T=1/CCID, the relay
+crates/euicc-host/   the board's card as a C library for the Python tests
 firmware/            the firmware: ISO 7816 driver, NVS storage, USB CCID, BLE, console (src/);
                      a folder per chip: esp32s3, esp32c6, esp32c3 (QEMU only)
 host/                Python around the core: shells, the CCID twin, the test suites
 tools/               provisioning, profile and certificate generators, lpac bridge, BLE clients
 certs/sgp26-v3.0/    the GSMA SGP.26 test certificates
-rjcvm/               the Java Card runtime (optional git submodule)
 docs/                the documentation
 ```
 
@@ -119,6 +125,7 @@ The C implementation this was ported from is on branch `legacy-c`.
 - [Easy IMS](https://github.com/cyyself/easyims)
 - [Easy ePDG DNS](https://github.com/cyyself/easyepdg-dns)
 - [freersp](https://github.com/cyyself/freersp)
+- [freeEUICC](https://github.com/cyyself/freeEUICC): the standard eUICC this board's card is built on
 - [rjcvm](https://github.com/cyyself/rjcvm): the Java Card runtime
 
 ## License

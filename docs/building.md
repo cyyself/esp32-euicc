@@ -12,6 +12,11 @@ RISC-V) and one of:
 * an **ESP32-C6** (4 MB flash or more): SIM contacts and BLE. It has no USB OTG, so
   no CCID reader, and no PSRAM ([below](#the-esp32-c6)).
 
+The card is freeEUICC, a git submodule (with its own submodule rjcvm, the Java Card
+runtime): clone with `git clone --recursive`, or after a clone or a pull run
+`git submodule update --init --recursive`. Without rjcvm the card builds without
+applets.
+
 The sources are shared (`firmware/src`, `firmware/build.rs`, the Kconfig component in
 `firmware/components`); each chip has a folder with its Cargo project:
 

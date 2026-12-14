@@ -1,13 +1,14 @@
-# Rust workspace of the eUICC (host side).  The ESP32-S3 firmware (firmware/) is a
-# workspace of its own: it needs the Xtensa toolchain and build-std.
+# Rust workspace of the eUICC (host side): the board's crate on freeEUICC (the
+# standard card, the freeEUICC submodule) and its host library.  The firmware
+# (firmware/) is a workspace of its own: it needs the ESP toolchain and build-std.
 [workspace]
 resolver = "2"
-members = ["crates/euicc", "crates/euicc-host", "crates/rjcvm"]
-exclude = ["firmware", "rjcvm"]
+members = ["crates/euicc", "crates/euicc-host"]
+exclude = ["firmware", "freeEUICC"]
 
 [workspace.package]
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.86"
 version = "0.1.0"
 license = "MIT"
 

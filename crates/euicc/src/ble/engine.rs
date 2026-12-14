@@ -9,7 +9,8 @@ use super::apdu::{BeeSim, Estk};
 use super::linklan::Linklan;
 use super::nble::Nble;
 use super::{Proto, ProtoSettings, SettingsError};
-use crate::transport::Interface;
+use crate::board::BoardCard;
+use crate::transport::BLE;
 
 /// The GATT side of a session, implemented by the BLE driver (the NimBLE GATT
 /// server on the ESP32-S3, the host library's callbacks, a recorder in the
@@ -182,27 +183,27 @@ impl Engines {
     }
 }
 
-/// The engines in the card's task: the BLE host interface of the core.
+/// The engines in the card's task: the card's BLE interface.
 impl BleCard for crate::Euicc {
     fn transceive(&mut self, capdu: &[u8], max: usize) -> Vec<u8> {
-        self.host_transceive(Interface::Ble, capdu, max).unwrap_or_default()
+        crate::Euicc::transceive(self, BLE, capdu, max).unwrap_or_default()
     }
 
     fn power_on(&mut self) -> Vec<u8> {
-        self.reset_host_interface(Interface::Ble);
+        self.reset_interface(BLE);
         self.host_atr()
     }
 
     fn reset(&mut self) {
-        self.reset_host_interface(Interface::Ble);
+        self.reset_interface(BLE);
     }
 
     fn protocol_settings(&mut self, proto: Proto) -> ProtoSettings {
-        self.blecfg.settings().protocol(proto).clone()
+        self.board().blecfg.settings().protocol(proto).clone()
     }
 
     fn rename_nine_esim(&mut self, digits: &str, password: &str) -> Result<(), SettingsError> {
-        self.blecfg.rename_nine_esim(digits, password)
+        self.board().blecfg.rename_nine_esim(digits, password)
     }
 }
 

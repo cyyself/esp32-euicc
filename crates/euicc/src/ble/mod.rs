@@ -743,7 +743,7 @@ impl SettingsStore {
                 let digits = last6(name).unwrap_or(self.address_digits.as_slice());
                 (digits.iter().rev().map(|c| char::from(c.to_ascii_uppercase())).collect(), false)
             }
-            Proto::Linklan => linklan_password(&plat().device_id()),
+            Proto::Linklan => linklan_password(&crate::platform::board().device_id()),
             _ => (String::new(), false),
         }
     }

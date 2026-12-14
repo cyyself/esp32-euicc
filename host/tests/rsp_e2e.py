@@ -359,10 +359,10 @@ class QemuCard(Card):
                 return r
 
     def javacard(self):
-        """the firmware was built with the Java Card runtime: the rjcvm/ submodule was there
-        (and EUICC_NO_JAVACARD not set), as for this test"""
-        return os.path.isfile(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'rjcvm', 'src', 'jc', 'mod.rs')) \
-            and not os.environ.get('EUICC_NO_JAVACARD')
+        """the firmware was built with the Java Card runtime: freeEUICC's rjcvm/ submodule was
+        there (and FREEEUICC_NO_JAVACARD not set), as for this test"""
+        return os.path.isfile(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'freeEUICC', 'rjcvm',
+                                           'src', 'jc', 'mod.rs')) and not os.environ.get('FREEEUICC_NO_JAVACARD')
 
     def close(self):
         try:   # into the log: heap and the card task's stack use since this boot

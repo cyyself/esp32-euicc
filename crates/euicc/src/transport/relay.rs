@@ -1,201 +1,126 @@
-//! The relay (the firmware's `CONFIG_EUICC_ISO7816_RELAY`, docs/trace.md): the
+//! The relay (the firmware's `CONFIG_EUICC_VPCD_CLIENT`, docs/trace.md): the
 //! terminal's card sessions answered by another chip, for tests: this core running on a
-//! computer (`tools/iso7816_relay.py`), another board's eUICC, or a chip in a PC/SC reader.
-//! This module is what a board needs for it: the frames it exchanges with the computer
-//! over TCP, what P3 of a command is when the other card answers it, and the other end
-//! too, for a board that lends its own card to another board ([`Lender`]).
+//! computer (`tools/vpcd_server.py`), another board's eUICC, or a chip in a PC/SC reader.
+//! This module is what a board needs for it: the messages it exchanges over TCP, what
+//! P3 of a command is when the other card answers it, and the other end too, for a
+//! board that lends its own card to another board ([`Lender`]).
+//!
+//! The messages are those of vsmartcard's virtual smart card reader (vpcd, the PC/SC
+//! driver, and vicc, the card): the board is the reader, the other end the card (a
+//! vicc), which listens (vicc's "reversed" mode; `vicc --type relay --reversed` of
+//! vsmartcard passes them to a computer's PC/SC card too).  A message: the length of its
+//! payload (2 bytes, big-endian) and the payload.  The reader's: a control byte
+//! ([`Request::PowerOff`], [`Request::PowerOn`], [`Request::Reset`], [`Request::GetAtr`]) or
+//! a command APDU; the card answers GET ATR with its ATR and a command with its answer
+//! (data, SW1 SW2), nothing else.  A card that cannot answer closes the connection.
 //!
 //! The board relays each command TPDU as the terminal sent it (the header, and the
-//! data after the ACK) and the other card's answer as it came (its data and status
-//! word, '61xx' and '6Cxx' too: the terminal's GET RESPONSE and the command it sends
-//! again go to the other card as well).  The T=0 engine of the board talks to the
-//! terminal ([`super::t0::session`]); `iso7816_relay.py` sends the TPDU through PC/SC
-//! (T=0) to its card.
-//!
-//! A frame, both ways: its kind (1 byte), the length of its payload (2 bytes,
-//! big-endian), the payload.  The board asks, `iso7816_relay.py` answers, one frame for
-//! one: [`Message::Hello`] -> [`Message::HelloAnswer`], [`Message::Reset`] ->
-//! [`Message::Atr`], [`Message::Apdu`] -> [`Message::Response`], [`Message::Ping`]
-//! -> [`Message::Pong`], or [`Message::Error`] to any of them.  The answers carry
-//! the card's session: a number that changes whenever the card is reset or
-//! connected again, so a board that connects again in the middle of a session sees
-//! whether the card it left is still the same.
+//! data after the ACK: a short APDU of case 1, 2 or 3) and the other card's answer as
+//! it came (its data and status word, '61xx' and '6Cxx' too: the terminal's GET RESPONSE
+//! and the command it sends again go to the other card as well).  The T=0 engine of
+//! the board talks to the terminal ([`super::t0::session`]).
 
-use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
+pub use super::relayed::RelayedMenu;
 use super::t0::{CommandData, Header};
-use crate::apdu::Ins;
-pub use crate::uicc::stk::relayed::RelayedMenu;
+use freeeuicc::apdu::Ins;
 
-/// The TCP port `iso7816_relay.py` listens on by default (ISO/IEC 7816).
-pub const PORT: u16 = 7816;
-/// The version of the protocol in [`Message::Hello`].
-pub const VERSION: u8 = 1;
-/// The length of a frame's header: kind and length.
-pub const HEADER_LEN: usize = 3;
-/// The longest payload either end accepts: a command TPDU (5 + 255 bytes), an
-/// answer (256 + 2), an ATR (33), a reader's name or an error message (cut to fit).
+/// The TCP port the card's end listens on by default (vpcd's).
+pub const PORT: u16 = 35963;
+/// The length of a message's header: the length of its payload.
+pub const HEADER_LEN: usize = 2;
+/// The longest payload either end accepts: a command TPDU (5 + 255 bytes), an answer
+/// (256 + 2), an ATR (33).
 pub const PAYLOAD_MAX: usize = 1024;
 
-const KIND_HELLO: u8 = 0x01;
-const KIND_RESET: u8 = 0x02;
-const KIND_APDU: u8 = 0x03;
-const KIND_PING: u8 = 0x04;
-const KIND_HELLO_ANSWER: u8 = 0x81;
-const KIND_ATR: u8 = 0x82;
-const KIND_RESPONSE: u8 = 0x83;
-const KIND_PONG: u8 = 0x84;
-const KIND_ERROR: u8 = 0xEE;
+/// The shortest command APDU (case 1: CLA INS P1 P2).
+const APDU_MIN: usize = 4;
+/// The control bytes of the reader (vpcd).
+const POWER_OFF: u8 = 0x00;
+const POWER_ON: u8 = 0x01;
+const RESET: u8 = 0x02;
+const GET_ATR: u8 = 0x04;
 
-/// A frame's message.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Message<'a> {
-    /// Board: the first frame of a connection, with the protocol's version.
-    Hello { version: u8 },
-    /// Board: reset the card (a new session of the terminal's).
+/// A message of the reader's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Request<'a> {
+    /// The card is powered off: its session is over.
+    PowerOff,
+    /// The card is powered on: a new session (no answer).
+    PowerOn,
+    /// The card is reset: a new session (no answer).
     Reset,
-    /// Board: a command TPDU to the card.
+    /// The card's ATR, please.
+    GetAtr,
+    /// A command TPDU to the card: its answer, please.
     Apdu(&'a [u8]),
-    /// Board: is the connection there, and the card's session the same?
-    Ping,
-    /// `iso7816_relay.py`: its version, the card's session, the reader's name.
-    HelloAnswer { version: u8, session: u32, reader: &'a str },
-    /// `iso7816_relay.py`: the card was reset: its new session and its ATR.
-    Atr { session: u32, atr: &'a [u8] },
-    /// `iso7816_relay.py`: the card's answer to [`Message::Apdu`]: its data, SW1 SW2.
-    Response(&'a [u8]),
-    /// `iso7816_relay.py`: the card's session.
-    Pong { session: u32 },
-    /// `iso7816_relay.py`: the request failed (no card, the reader failed, ...).
-    Error(&'a str),
 }
 
-/// A frame that is not one.
+/// A message that is not one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameError {
-    /// The kind is unknown.
-    Kind(u8),
-    /// The payload is longer than [`PAYLOAD_MAX`].
+    /// Longer than [`PAYLOAD_MAX`].
     TooLong(usize),
-    /// The payload does not fit the kind.
-    Payload(u8),
+    /// A request that is no control byte and no command header.
+    Payload(usize),
 }
 
 impl fmt::Display for FrameError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            FrameError::Kind(k) => write!(f, "unknown frame kind {k:#04x}"),
-            FrameError::TooLong(n) => write!(f, "frame of {n} bytes (at most {PAYLOAD_MAX})"),
-            FrameError::Payload(k) => write!(f, "malformed frame of kind {k:#04x}"),
+            FrameError::TooLong(n) => write!(f, "a message of {n} bytes (at most {PAYLOAD_MAX})"),
+            FrameError::Payload(n) => write!(f, "a request of {n} bytes: no command"),
         }
     }
 }
 
-/// The kind and the payload length of a frame's header.
-pub fn parse_header(header: [u8; HEADER_LEN]) -> Result<(u8, usize), FrameError> {
-    let len = usize::from(u16::from_be_bytes([header[1], header[2]]));
+/// A message of this payload.
+pub fn frame(payload: &[u8]) -> Vec<u8> {
+    let len = u16::try_from(payload.len()).unwrap_or(u16::MAX);
+    let mut frame = Vec::with_capacity(HEADER_LEN + payload.len());
+    frame.extend_from_slice(&len.to_be_bytes());
+    frame.extend_from_slice(payload);
+    frame
+}
+
+/// Take the first message off `received`, if it is whole: its payload.
+pub fn take_frame(received: &mut Vec<u8>) -> Result<Option<Vec<u8>>, FrameError> {
+    let Some(&header) = received.first_chunk::<HEADER_LEN>() else { return Ok(None) };
+    let len = usize::from(u16::from_be_bytes(header));
     if len > PAYLOAD_MAX {
         return Err(FrameError::TooLong(len));
     }
-    Ok((header[0], len))
-}
-
-/// Take the first frame off `received`, if it is whole: its kind and payload.
-pub fn take_frame(received: &mut Vec<u8>) -> Result<Option<(u8, Vec<u8>)>, FrameError> {
-    let Some(&header) = received.first_chunk::<HEADER_LEN>() else { return Ok(None) };
-    let (kind, len) = parse_header(header)?;
     let Some(payload) = received.get(HEADER_LEN..HEADER_LEN + len).map(<[u8]>::to_vec) else { return Ok(None) };
     received.drain(..HEADER_LEN + len);
-    Ok(Some((kind, payload)))
+    Ok(Some(payload))
 }
 
-/// The longest prefix of `s` of at most `max` bytes that ends on a character.
-fn cut(s: &str, max: usize) -> &str {
-    let mut end = s.len().min(max);
-    while !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    &s[..end]
-}
-
-impl<'a> Message<'a> {
-    /// The message of a frame: its kind and payload.
-    pub fn decode(kind: u8, payload: &'a [u8]) -> Result<Message<'a>, FrameError> {
-        let bad = FrameError::Payload(kind);
-        let session = |p: &[u8]| p.get(..4).map(|s| u32::from_be_bytes([s[0], s[1], s[2], s[3]]));
-        let text = |p: &'a [u8]| core::str::from_utf8(p).map_err(|_| bad);
-        Ok(match kind {
-            KIND_HELLO => match payload {
-                &[version] => Message::Hello { version },
-                _ => return Err(bad),
-            },
-            KIND_RESET if payload.is_empty() => Message::Reset,
-            // a TPDU: the header at least
-            KIND_APDU if payload.len() >= Header::LEN => Message::Apdu(payload),
-            KIND_PING if payload.is_empty() => Message::Ping,
-            KIND_HELLO_ANSWER => {
-                let (&version, rest) = payload.split_first().ok_or(bad)?;
-                let session = session(rest).ok_or(bad)?;
-                Message::HelloAnswer { version, session, reader: text(&rest[4..])? }
-            }
-            KIND_ATR => Message::Atr { session: session(payload).ok_or(bad)?, atr: &payload[4..] },
-            // SW1 SW2 at least
-            KIND_RESPONSE if payload.len() >= 2 => Message::Response(payload),
-            KIND_PONG if payload.len() == 4 => Message::Pong { session: session(payload).ok_or(bad)? },
-            KIND_ERROR => Message::Error(text(payload)?),
-            KIND_RESET | KIND_APDU | KIND_PING | KIND_RESPONSE | KIND_PONG => return Err(bad),
-            _ => return Err(FrameError::Kind(kind)),
+impl<'a> Request<'a> {
+    /// The request of a message's payload.
+    pub fn decode(payload: &'a [u8]) -> Result<Request<'a>, FrameError> {
+        Ok(match payload {
+            [POWER_OFF] => Request::PowerOff,
+            [POWER_ON] => Request::PowerOn,
+            [RESET] => Request::Reset,
+            [GET_ATR] => Request::GetAtr,
+            // a command: CLA INS P1 P2 at least (the board's TPDUs have P3 too)
+            apdu if apdu.len() >= APDU_MIN => Request::Apdu(apdu),
+            other => return Err(FrameError::Payload(other.len())),
         })
     }
 
-    /// The frame: header and payload.  A reader's name or an error message longer
-    /// than fits is cut; a TPDU, an answer or an ATR has to fit ([`PAYLOAD_MAX`]).
+    /// The message.
     pub fn encode(&self) -> Vec<u8> {
-        let mut payload = Vec::new();
-        let kind = match self {
-            Message::Hello { version } => {
-                payload.push(*version);
-                KIND_HELLO
-            }
-            Message::Reset => KIND_RESET,
-            Message::Apdu(tpdu) => {
-                payload.extend_from_slice(tpdu);
-                KIND_APDU
-            }
-            Message::Ping => KIND_PING,
-            Message::HelloAnswer { version, session, reader } => {
-                payload.push(*version);
-                payload.extend_from_slice(&session.to_be_bytes());
-                payload.extend_from_slice(cut(reader, PAYLOAD_MAX - 5).as_bytes());
-                KIND_HELLO_ANSWER
-            }
-            Message::Atr { session, atr } => {
-                payload.extend_from_slice(&session.to_be_bytes());
-                payload.extend_from_slice(atr);
-                KIND_ATR
-            }
-            Message::Response(rapdu) => {
-                payload.extend_from_slice(rapdu);
-                KIND_RESPONSE
-            }
-            Message::Pong { session } => {
-                payload.extend_from_slice(&session.to_be_bytes());
-                KIND_PONG
-            }
-            Message::Error(text) => {
-                payload.extend_from_slice(cut(text, PAYLOAD_MAX).as_bytes());
-                KIND_ERROR
-            }
-        };
-        let len = u16::try_from(payload.len()).unwrap_or(u16::MAX);
-        let mut frame = Vec::with_capacity(HEADER_LEN + payload.len());
-        frame.push(kind);
-        frame.extend_from_slice(&len.to_be_bytes());
-        frame.extend_from_slice(&payload);
-        frame
+        match self {
+            Request::PowerOff => frame(&[POWER_OFF]),
+            Request::PowerOn => frame(&[POWER_ON]),
+            Request::Reset => frame(&[RESET]),
+            Request::GetAtr => frame(&[GET_ATR]),
+            Request::Apdu(tpdu) => frame(tpdu),
+        }
     }
 }
 
@@ -208,67 +133,81 @@ pub trait LentCard {
     fn transmit(&mut self, tpdu: &[u8]) -> Result<Vec<u8>, String>;
     /// The card can be used, and is as the last reset's session left it.
     fn check(&mut self) -> Result<(), String>;
+    /// The other board powered the card off: its session is over.
+    fn power_off(&mut self) {}
 }
 
-/// The end that has the card: the answers to the other board's requests, as
-/// `tools/iso7816_relay.py` gives them.
+/// The end that has the card (a vicc): the answers to the other board's requests, as
+/// `tools/vpcd_server.py` gives them.
+#[derive(Default)]
 pub struct Lender {
-    session: u32,
-    /// the card was reset, and has not failed since
-    usable: bool,
+    /// the card's ATR since its last reset; None: not reset since its last session
+    atr: Option<Vec<u8>>,
+    /// the other board powered the card off: it has no session (its ATR stays
+    /// the answer to GET ATR, as a card's in a reader that is off)
+    off: bool,
 }
 
 impl Lender {
-    /// `session`: a random number, so that a board that had a session before a restart
-    /// sees it is gone.
-    pub fn new(session: u32) -> Lender {
-        Lender { session, usable: false }
+    pub fn new() -> Lender {
+        Lender::default()
+    }
+
+    /// A new connection: the card stays as it is (GET ATR finds it so), but the
+    /// session of the connection before is over: a command needs a reset first.
+    pub fn new_connection(&mut self) {
+        if self.atr.is_some() {
+            self.off = true;
+        }
     }
 
     /// The card's session is over: another board has it now, or the card failed.
     pub fn end_session(&mut self) {
-        self.session = self.session.wrapping_add(1);
-        self.usable = false;
+        self.atr = None;
+        self.off = false;
     }
 
-    /// The answer, a frame, to the request `kind` with `payload`; `name`: the card's,
-    /// as the other board shows it.
-    pub fn answer(&mut self, card: &mut dyn LentCard, name: &str, kind: u8, payload: &[u8]) -> Vec<u8> {
-        match Message::decode(kind, payload) {
-            Ok(request) => self.request(card, name, request),
-            Err(e) => Err(format!("{e}")),
-        }
-        .unwrap_or_else(|e| Message::Error(&e).encode())
-    }
-
-    fn request(&mut self, card: &mut dyn LentCard, name: &str, request: Message<'_>) -> Result<Vec<u8>, String> {
+    /// The answer to the request of `payload`: a message to send, or None (a power or
+    /// reset request).  An error: the connection is to be closed (the card cannot be
+    /// used, its session is over; or the request is none).
+    pub fn answer(&mut self, card: &mut dyn LentCard, payload: &[u8]) -> Result<Option<Vec<u8>>, String> {
+        let request = Request::decode(payload).map_err(|e| alloc::format!("{e}"))?;
         Ok(match request {
-            Message::Hello { version: VERSION } => {
-                // a board is only told of a card that works: one that failed is tried
-                // again here, not by a session of its terminal's
-                if self.check(card).is_err() {
-                    self.reset(card)?;
+            Request::PowerOff => {
+                self.off = true; // (not reset by GET ATR then: POWER ON resets it)
+                card.power_off();
+                None
+            }
+            Request::PowerOn | Request::Reset => {
+                self.reset(card)?;
+                None
+            }
+            Request::GetAtr => {
+                // a board is only told of a card that works: one that failed (or that
+                // was not reset yet) is reset here, not by a session of its terminal's;
+                // one powered off stays off (reset only to learn its ATR)
+                let off = self.off;
+                match self.atr.is_some() && self.check(card).is_ok() {
+                    true => self.atr.as_deref().map(frame),
+                    false => {
+                        let atr = self.reset(card)?;
+                        if off {
+                            self.off = true;
+                            card.power_off();
+                        }
+                        Some(frame(&atr))
+                    }
                 }
-                Message::HelloAnswer { version: VERSION, session: self.session, reader: name }.encode()
             }
-            Message::Hello { version } => return Err(format!("protocol version {version}, not {VERSION}")),
-            Message::Ping => {
-                self.check(card)?;
-                Message::Pong { session: self.session }.encode()
-            }
-            Message::Reset => {
-                let atr = self.reset(card)?;
-                Message::Atr { session: self.session, atr: &atr }.encode()
-            }
-            Message::Apdu(tpdu) => {
-                if !self.usable {
+            Request::Apdu(tpdu) => {
+                if self.atr.is_none() || self.off {
                     return Err("the card was not reset since its last session".into());
                 }
                 match card.transmit(tpdu) {
-                    Ok(rapdu) if (2..=PAYLOAD_MAX).contains(&rapdu.len()) => Message::Response(&rapdu).encode(),
+                    Ok(rapdu) if (2..=PAYLOAD_MAX).contains(&rapdu.len()) => Some(frame(&rapdu)),
                     Ok(rapdu) => {
                         self.end_session();
-                        return Err(format!("an answer of {} bytes", rapdu.len()));
+                        return Err(alloc::format!("an answer of {} bytes", rapdu.len()));
                     }
                     Err(e) => {
                         self.end_session();
@@ -276,21 +215,17 @@ impl Lender {
                     }
                 }
             }
-            _ => return Err("not a request".into()),
         })
     }
 
     fn reset(&mut self, card: &mut dyn LentCard) -> Result<Vec<u8>, String> {
         self.end_session();
         let atr = card.reset()?;
-        self.usable = true;
+        self.atr = Some(atr.clone());
         Ok(atr)
     }
 
     fn check(&mut self, card: &mut dyn LentCard) -> Result<(), String> {
-        if !self.usable {
-            return Err("the card was not reset since its last session".into());
-        }
         card.check().inspect_err(|_| self.end_session())
     }
 }
@@ -354,10 +289,11 @@ mod tests {
     use super::*;
     use crate::apdu::Response;
     use crate::transport::t0::tests::{unhex, Script};
-    use crate::transport::t0::{self, DataFetch, Exchange, State, T0Card, T0Error};
+    use crate::transport::t0::{self, DataFetch, Exchange, T0Card, T0Error};
     use crate::transport::Interface;
     use alloc::collections::VecDeque;
     use alloc::string::ToString;
+    use freeeuicc::transport::apdu::{self, ApduCard, State};
 
     fn header(h: &str) -> Header {
         let b = unhex(h);
@@ -365,45 +301,29 @@ mod tests {
     }
 
     #[test]
-    fn frames_round_trip() {
-        let messages = [
-            Message::Hello { version: VERSION },
-            Message::Reset,
-            Message::Apdu(&[0x00, 0xA4, 0x00, 0x04, 0x02, 0x3F, 0x00]),
-            Message::Ping,
-            Message::HelloAnswer { version: 1, session: 0x0102_0304, reader: "Alcor Link AK9563 01 00" },
-            Message::Atr { session: 7, atr: &[0x3B, 0x9F, 0x96] },
-            Message::Response(&[0x61, 0x1F]),
-            Message::Pong { session: u32::MAX },
-            Message::Error("no card"),
+    fn messages() {
+        let requests = [
+            Request::PowerOff,
+            Request::PowerOn,
+            Request::Reset,
+            Request::GetAtr,
+            Request::Apdu(&[0x00, 0xA4, 0x00, 0x04, 0x02, 0x3F, 0x00]),
         ];
-        for m in messages {
-            let frame = m.encode();
-            let (kind, len) = parse_header(frame[..HEADER_LEN].try_into().unwrap()).unwrap();
-            assert_eq!(len, frame.len() - HEADER_LEN);
-            assert_eq!(Message::decode(kind, &frame[HEADER_LEN..]), Ok(m));
+        for r in requests {
+            let mut received = r.encode();
+            let payload = take_frame(&mut received).unwrap().unwrap();
+            assert!(received.is_empty());
+            assert_eq!(Request::decode(&payload), Ok(r));
         }
-        assert_eq!(Message::Reset.encode(), [0x02, 0, 0]);
-        assert_eq!(Message::Pong { session: 0x0A0B_0C0D }.encode(), [0x84, 0, 4, 0x0A, 0x0B, 0x0C, 0x0D]);
-    }
-
-    #[test]
-    fn frames_refused() {
-        assert_eq!(parse_header([0x03, 0x04, 0x01]), Err(FrameError::TooLong(1025)));
-        assert_eq!(Message::decode(0x55, &[]), Err(FrameError::Kind(0x55)));
-        assert_eq!(Message::decode(KIND_APDU, &[0, 0xA4, 0]), Err(FrameError::Payload(KIND_APDU)));
-        assert_eq!(Message::decode(KIND_RESPONSE, &[0x90]), Err(FrameError::Payload(KIND_RESPONSE)));
-        assert_eq!(Message::decode(KIND_RESET, &[0]), Err(FrameError::Payload(KIND_RESET)));
-        assert_eq!(Message::decode(KIND_HELLO_ANSWER, &[1, 0, 0]), Err(FrameError::Payload(KIND_HELLO_ANSWER)));
-        assert_eq!(Message::decode(KIND_ERROR, &[0xFF]), Err(FrameError::Payload(KIND_ERROR)));
-        // a long reader name or message is cut on a character
-        let long = "é".repeat(PAYLOAD_MAX);
-        let frame = Message::Error(&long).encode();
-        assert_eq!(frame.len() - HEADER_LEN, PAYLOAD_MAX);
-        let frame = Message::HelloAnswer { version: 1, session: 0, reader: &long }.encode();
-        assert!(frame.len() - HEADER_LEN <= PAYLOAD_MAX);
-        let (kind, _) = parse_header(frame[..HEADER_LEN].try_into().unwrap()).unwrap();
-        assert!(Message::decode(kind, &frame[HEADER_LEN..]).is_ok());
+        assert_eq!(Request::Reset.encode(), [0, 1, 0x02]);
+        assert_eq!(Request::GetAtr.encode(), [0, 1, 0x04]);
+        assert_eq!(frame(&[0x90, 0x00]), [0, 2, 0x90, 0x00]);
+        // refused: too long, no command
+        assert_eq!(take_frame(&mut alloc::vec![0x04, 0x01]), Err(FrameError::TooLong(1025)));
+        assert_eq!(Request::decode(&[0x03]), Err(FrameError::Payload(1)));
+        assert_eq!(Request::decode(&[0, 0xA4, 0]), Err(FrameError::Payload(3)));
+        assert_eq!(Request::decode(&[0, 0x70, 0x80, 1]), Ok(Request::Apdu(&[0, 0x70, 0x80, 1])), "case 1");
+        assert_eq!(Request::decode(&[]), Err(FrameError::Payload(0)));
     }
 
     /// A card to lend that a phone of the board's own may take.
@@ -412,6 +332,7 @@ mod tests {
         taken: bool,
         resets: u32,
         commands: Vec<Vec<u8>>,
+        powered_off: u32,
     }
 
     impl LentCard for Lent {
@@ -431,53 +352,92 @@ mod tests {
             }
             Ok(())
         }
+        fn power_off(&mut self) {
+            self.powered_off += 1;
+        }
+    }
+
+    /// The answer's payload of `request` to `lender`.
+    fn ask1(lender: &mut Lender, card: &mut Lent, request: Request<'_>) -> Result<Option<Vec<u8>>, String> {
+        let mut message = request.encode();
+        let payload = take_frame(&mut message).unwrap().unwrap();
+        lender.answer(card, &payload).map(|a| a.map(|mut a| take_frame(&mut a).unwrap().unwrap()))
+    }
+
+    /// A new connection finds the card as it was (GET ATR) but needs a reset
+    /// before a command; a card powered off before any ATR is reset to learn it,
+    /// and stays off
+    #[test]
+    fn new_connection_and_power_off() {
+        let (mut lender, mut card) = (Lender::new(), Lent::default());
+        let select = [0x00, 0xA4, 0x00, 0x04, 0x02, 0x3F, 0x00];
+        assert_eq!(ask1(&mut lender, &mut card, Request::Reset), Ok(None));
+        assert_eq!(ask1(&mut lender, &mut card, Request::Apdu(&select)), Ok(Some(unhex("611a"))));
+        lender.new_connection();
+        assert_eq!(ask1(&mut lender, &mut card, Request::GetAtr), Ok(Some(unhex("3b9f96"))));
+        assert!(ask1(&mut lender, &mut card, Request::Apdu(&select)).is_err(), "the session before is over");
+        assert_eq!(card.resets, 1);
+        let (mut lender, mut card) = (Lender::new(), Lent::default());
+        assert_eq!(ask1(&mut lender, &mut card, Request::PowerOff), Ok(None));
+        assert_eq!(ask1(&mut lender, &mut card, Request::GetAtr), Ok(Some(unhex("3b9f96"))));
+        assert!(ask1(&mut lender, &mut card, Request::Apdu(&select)).is_err(), "still off");
+        assert_eq!((card.resets, card.powered_off), (1, 2), "told again after the reset");
     }
 
     #[test]
     fn lends_a_card() {
-        let (mut lender, mut card) = (Lender::new(u32::MAX), Lent::default());
-        let mut ask = |card: &mut Lent, request: Message<'_>| {
+        let (mut lender, mut card) = (Lender::new(), Lent::default());
+        let mut ask = |card: &mut Lent, request: Request<'_>| {
             // the request as it arrives, in two parts
-            let frame = request.encode();
-            let mut received = frame[..2].to_vec();
+            let message = request.encode();
+            let mut received = message[..1].to_vec();
             assert_eq!(take_frame(&mut received), Ok(None));
-            received.extend_from_slice(&frame[2..]);
+            received.extend_from_slice(&message[1..]);
             received.push(0x55); // (of the next one)
-            let (kind, payload) = take_frame(&mut received).unwrap().unwrap();
+            let payload = take_frame(&mut received).unwrap().unwrap();
             assert_eq!(received, [0x55]);
-            let mut answer = lender.answer(card, "eUICC", kind, &payload);
-            let (kind, payload) = take_frame(&mut answer).unwrap().unwrap();
-            assert!(answer.is_empty());
-            (kind, payload)
+            lender.answer(card, &payload).map(|answer| {
+                answer.map(|mut a| {
+                    let payload = take_frame(&mut a).unwrap().unwrap();
+                    assert!(a.is_empty());
+                    payload
+                })
+            })
         };
-        let error = |text: &str| (KIND_ERROR, text.as_bytes().to_vec());
         let select = [0x00, 0xA4, 0x00, 0x04, 0x02, 0x3F, 0x00];
         // the phone has it: not ready, and nothing reaches it
         card.taken = true;
-        assert_eq!(ask(&mut card, Message::Hello { version: VERSION }), error("a phone uses this card"));
-        assert_eq!(ask(&mut card, Message::Apdu(&select)).0, KIND_ERROR);
+        assert_eq!(ask(&mut card, Request::GetAtr), Err("a phone uses this card".into()));
+        assert!(ask(&mut card, Request::Apdu(&select)).is_err());
         card.taken = false;
-        let (kind, hello) = ask(&mut card, Message::Hello { version: VERSION });
-        assert_eq!(Message::decode(kind, &hello), Ok(Message::HelloAnswer { version: 1, session: 1, reader: "eUICC" }));
-        let (kind, atr) = ask(&mut card, Message::Reset);
-        assert_eq!(Message::decode(kind, &atr), Ok(Message::Atr { session: 2, atr: &unhex("3b9f96") }));
-        assert_eq!(ask(&mut card, Message::Apdu(&select)), (KIND_RESPONSE, unhex("611a")));
-        // a connection made again finds the same session
-        assert_eq!(
-            ask(&mut card, Message::Hello { version: VERSION }),
-            (kind - 1, hello[..1].iter().copied().chain([0, 0, 0, 2]).chain(*b"eUICC").collect())
-        );
+        assert_eq!(ask(&mut card, Request::GetAtr), Ok(Some(unhex("3b9f96"))), "reset for the ATR");
+        assert_eq!(ask(&mut card, Request::Reset), Ok(None));
+        assert_eq!(ask(&mut card, Request::GetAtr), Ok(Some(unhex("3b9f96"))));
+        assert_eq!(ask(&mut card, Request::Apdu(&select)), Ok(Some(unhex("611a"))));
+        // a ping (GET ATR) finds the same session
+        assert_eq!(ask(&mut card, Request::GetAtr), Ok(Some(unhex("3b9f96"))));
         assert_eq!((card.resets, card.commands.len()), (2, 1));
         // the phone took it meanwhile: the session is over, also once it is free again
         card.taken = true;
-        assert_eq!(ask(&mut card, Message::Ping), error("a phone uses this card"));
+        assert!(ask(&mut card, Request::Apdu(&select)).is_err());
         card.taken = false;
-        assert_eq!(ask(&mut card, Message::Ping).0, KIND_ERROR);
-        assert_eq!(ask(&mut card, Message::Apdu(&select)).0, KIND_ERROR);
+        assert!(ask(&mut card, Request::Apdu(&select)).is_err());
         assert_eq!(card.commands.len(), 1);
-        assert_eq!(ask(&mut card, Message::Reset).0, KIND_ATR);
-        assert_eq!(ask(&mut card, Message::Pong { session: 1 }), error("not a request"));
-        assert_eq!(ask(&mut card, Message::Hello { version: 9 }), error("protocol version 9, not 1"));
+        assert_eq!(ask(&mut card, Request::PowerOn), Ok(None));
+        assert_eq!(ask(&mut card, Request::Apdu(&select)), Ok(Some(unhex("611a"))));
+        assert_eq!(ask(&mut card, Request::PowerOff), Ok(None));
+        assert_eq!(card.powered_off, 1, "the card was told");
+        assert!(ask(&mut card, Request::Apdu(&select)).is_err(), "powered off");
+        // a reader's presence poll (GET ATR) leaves it off: its last ATR, no reset
+        let resets = card.resets;
+        assert_eq!(ask(&mut card, Request::GetAtr), Ok(Some(unhex("3b9f96"))));
+        assert_eq!(card.resets, resets);
+        assert!(ask(&mut card, Request::Apdu(&select)).is_err(), "still off");
+        assert_eq!(ask(&mut card, Request::PowerOn), Ok(None));
+        assert_eq!((card.resets, ask(&mut card, Request::Apdu(&select))), (resets + 1, Ok(Some(unhex("611a")))));
+
+        assert!(lender.answer(&mut card, &[0x03]).is_err(), "no request");
+        assert!(lender.answer(&mut card, &[0, 0x70, 0x80]).is_err(), "no command");
     }
 
     #[test]
@@ -524,8 +484,8 @@ mod tests {
         traced: Vec<String>,
     }
 
-    impl T0Card for Relayed {
-        fn t0_state(&mut self) -> &mut State {
+    impl ApduCard for Relayed {
+        fn response_state(&mut self) -> &mut State {
             &mut self.t0
         }
         fn interface(&self) -> Interface {
@@ -537,7 +497,19 @@ mod tests {
             assert_eq!(hex::encode(tpdu), hex::encode(want), "the TPDU relayed");
             t0::tests::response_of(answer)
         }
+    }
+
+    impl T0Card for Relayed {
+        fn command(&mut self, h: &Header, data: Option<&[u8]>, fetch: Option<&mut dyn DataFetch>) -> Response {
+            apdu::command(self, &h.apdu(), data, fetch)
+        }
+        fn command_t1(&mut self, capdu: &[u8]) -> Response {
+            apdu::command_t1(self, capdu, t0::RESPONSE_MAX)
+        }
         fn command_data(&mut self, header: &Header) -> CommandData {
+            if header.ins == Ins::GET_RESPONSE || self.t0.is_reissue(Interface::Terminal, &header.apdu()) {
+                return CommandData::None;
+            }
             command_data(header)
         }
         fn atr(&mut self) -> Vec<u8> {

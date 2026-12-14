@@ -146,7 +146,7 @@ How to use each part: [usage.md](usage.md).
     separate from the terminal's.
   * **Remote Application Management** (TS 102 226 6, GlobalPlatform 2.2
     chapter 11, TAR `000000`, card content management): part of the Java Card
-    runtime (`rjcvm/`). Without it, the commands of a RAM script answer
+    runtime (`freeEUICC/rjcvm/`). Without it, the commands of a RAM script answer
     `6D00`.
   * A secured PoR (CC, ciphered) is returned in the ENVELOPE response, or,
     when SPI2 asks for it, sent by SMS-SUBMIT: a SEND SHORT MESSAGE to the
@@ -245,19 +245,19 @@ How to use each part: [usage.md](usage.md).
   * `deviceChangeConfiguration` (BF20) is kept in the profile metadata and returned
     by GetProfilesInfo. EUICCInfo2 sets deviceChangeSupport and
     encryptedDeviceChangeDataSupport.
-* **Java Card runtime** (optional: rjcvm, the `rjcvm/` submodule, see
+* **Java Card runtime** (optional: rjcvm, freeEUICC's `rjcvm/` submodule, see
   [Java Card applets](usage.md#java-card-applets)): a Java Card 3.0.x classic VM with
   the UICC toolkit API (ETSI TS 102 241 `uicc.toolkit`, `uicc.access`,
   `uicc.system`), the USIM toolkit and SUCI interfaces (3GPP TS 31.130) and
   GlobalPlatform card content management, for the applets of SAIP
-  `application` PEs (installed by the card, `crates/euicc/src/javacard/mod.rs`) and RAM
+  `application` PEs (installed by the card, `freeEUICC/crates/freeeuicc/src/javacard/mod.rs`) and RAM
   over OTA. Built without it, the card has
   no applets: an optional `application` PE is skipped with a warning, a
   `mandated` one fails the installation, and RAM scripts answer `6D00`.
 
 ## Not implemented
 
-* Java Card: see [rjcvm/docs/features.md](../rjcvm/docs/features.md).
+* Java Card: see [rjcvm/docs/features.md](../freeEUICC/rjcvm/docs/features.md).
 * SGP.22 v3 apart from Device Change: RPM, MEP, CRL stapling, signed SM-DS, …
   The card stays a v2.2.2 eUICC towards v2 tools: EUICCInfo1 has no v3 fields
   (v2 decoders such as osmo-smdpp reject them), and the Device Change bits are

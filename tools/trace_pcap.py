@@ -7,7 +7,7 @@ command (gsm_sim.response_to).  The addresses say which way and which interface:
 
   10.0.0.1 -> 10.0.0.2   the phone (or reader) on the SIM contacts -> the card
   10.0.1.x  USB host,  10.0.2.x  BLE app,  10.0.3.x  the console     (x.1 terminal, x.2 card)
-  10.0.4.x  another board's phone, which the card is lent to ("relay serve")
+  10.0.4.x  another board's phone, which the card is lent to ("vpcd serve")
 
 (names "phone", "usb-host", "ble-app", "console", "relay", "card" with View > Name Resolution >
 Resolve Network Addresses).  The ATR and a PPS answer come from the card, a PPS request

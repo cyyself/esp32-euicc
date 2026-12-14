@@ -6,43 +6,34 @@ The core and the firmware are Rust; the C implementation they were ported from
 is on branch `legacy-c`.
 
 ```
-crates/euicc/          the eUICC core (Rust, no_std + alloc)
-  src/lib.rs           Euicc (the card's state) and Config; apdu.rs: Sw, Ins, Response
-  src/card/            start-up, ATR, card / factory reset, the shell (console/), self-test
-  src/transport/       Interface, CardPort; T=0 engine (t0.rs); USB CCID engine (ccid.rs);
-                       the relay's protocol and command cases (relay.rs)
-  src/uicc/            UICC commands (ETSI TS 102 221): command.rs (APDU parsing), dispatch.rs
-                       (class / INS routing, applets, ISD-R), channel.rs, select.rs, files.rs,
-                       records.rs, bertlv.rs, isdr.rs (STORE DATA), proactive.rs, rfm.rs;
-                       fs/ (file system, FCP, paged storage), access.rs (EF.ARR), aram.rs
-                       (ARA-M), suci.rs (GET IDENTITY); naa/ (AUTHENTICATE: aka.rs, Milenage,
-                       TUAK; PINs: pin.rs; the AKA journal: journal.rs); ota/ (SMS-PP,
-                       SCP80 packet.rs, RFM / RAM script.rs, keys config.rs); stk/ (the
-                       card's SIM Toolkit: proactive commands command.rs, text.rs, menus;
-                       relayed.rs: the item added to a relayed SIM's menu)
-  src/es10/            ES10 dispatcher (mod.rs), the RSP session (auth.rs), Bound Profile
-                       Package / BSP (bpp.rs), Device Change (dc.rs)
-  src/rsp/             profile table, notifications, identity (EID, credential sets),
-                       certificates, CRLs; generated: sgp26_certs.rs, dummy_profile.rs
-  src/saip/            SAIP profile package -> file system image (fcp.rs, ota_config.rs;
-                       templates.rs: generated)
+freeEUICC/             git submodule: freeEUICC, the standard eUICC (no_std + alloc, no platform
+                       code): the UICC, USIM / ISIM, RSP (ES10), OTA, the toolkit applets' side
+                       of the SIM Toolkit, the APDU level (61xx / 6Cxx, GET RESPONSE), and its
+                       extension points (extension.rs) the board uses; its rjcvm/ submodule
+                       is the Java Card runtime (optional); its own docs and tests
+crates/euicc/          the board's card on freeEUICC (Rust, no_std + alloc)
+  src/lib.rs           the re-exports of freeEUICC, version() (build.rs: the commits)
+  src/board/           the board's freeEUICC extension (mod.rs: Board, Config, BoardCard): the
+                       SIM Toolkit menu (menu.rs), ARA-M (aram.rs), the dummy profile
+                       (dummy.rs; dummy_upp.rs generated)
+  src/console/         the card's console commands (id, eid, prov, ble, stk, aram, version)
+  src/transport/       T=0 byte level (t0.rs), T=1 (t1.rs), USB CCID (ccid.rs), the relay's
+                       messages and command cases (relay.rs, relayed.rs: the item added to a
+                       relayed SIM's menu); USB and BLE are the card's host interfaces
   src/ble/             BLE settings (mod.rs), the engines' common part (engine.rs) and the
                        protocols: BLE-eSIM / LinkLAN (linklan.rs), 9eSIM (nble.rs),
                        ESTKme / BeeSIM APDU over GATT (apdu.rs)
-  src/javacard/        the hooks into the Java Card runtime, the card as its Host,
-                       the SAIP application installer (tests/: the runtime's tests)
-  src/tlv.rs crypto.rs platform.rs  BER-TLV (tags are `tlv::Tag`), cryptography, the platform interface
-  src/layout.rs        the stored records field by field (Reader / Writer)
-  testdata/            vectors recorded from the C implementation (README.md there)
-crates/euicc-host/     the core as libeuicc_host.so (C ABI) for the Python tests
-crates/rjcvm/          the Java Card runtime of the rjcvm/ submodule as a crate (empty without it)
+  src/platform.rs      freeEUICC's platform and the board's services (chip ID, trace, Wi-Fi,
+                       relay, contacts speed); crypto.rs: what BLE and the console need
+  testdata/            the board's vectors recorded from the C implementation (README.md)
+crates/euicc-host/     the board's card as libeuicc_host.so (C ABI) for the Python tests
 firmware/              the firmware (esp-idf-svc), sources shared by the chips (src/, build.rs):
                        ISO 7816 driver (iso7816.rs), the card task (card.rs), NVS platform,
                        console, TinyUSB CCID (usb_ccid.rs; usb_ccid_none.rs without USB OTG),
                        NimBLE GATT server (ble.rs), the APDU trace (trace.rs; wifi_trace.rs
-                       with CONFIG_EUICC_WIFI_TRACE), the relay (iso7816_relay.rs, and
-                       relay_server.rs, which lends the board's card; with
-                       CONFIG_EUICC_ISO7816_RELAY); src/idf/: the safe wrappers over the C
+                       with CONFIG_EUICC_WIFI_TRACE), the relay (vpcd_client.rs, and
+                       vpcd_server.rs, which lends the board's card; with
+                       CONFIG_EUICC_VPCD_CLIENT); src/idf/: the safe wrappers over the C
                        APIs (FreeRTOS, GPIO, UART, USB Serial/JTAG, NVS, eFuses, NimBLE,
                        TinyUSB), the only
                        `unsafe` code of the firmware (`#![deny(unsafe_code)]` elsewhere); the build options
@@ -61,14 +52,11 @@ host/                  Python around the core: pyeuicc.py (ctypes binding, port 
 certs/sgp26-v3.0/      GSMA SGP.26 v3.0 (Variant O) eUICC/EUM/CI test files
 tools/                 generators, lpac bridge, provisioning (euicc_prov.py, flash_euicc.py),
                        BLE clients (linklan_client.py, nble_client.py, bleapdu_client.py),
-                       iso7816_relay.py (the relay's computer side, trace.md),
+                       vpcd_server.py (the relay's computer side, trace.md),
                        serial_pipe.py (a board's console on stdin/stdout, standard library
                        only), trace_pcap.py (the console's APDU trace as a pcapng stream)
 docs/                  features, hardware (wiring, voltage levels), building, provisioning, usage,
                        testing, trace, javacard, javacard-diff, development (this file)
-rjcvm/                 git submodule (optional): rjcvm, the Java Card
-                       runtime, its API description (api/), its tools (cap2ijc.py,
-                       jc_exp.py, api_probe.py, gen_api_tables.py) and docs
 host/testdata/javacard Java Card test applets (sources, CAP, load files), the SAIP samples
 third_party/           the license of the code ported from NekokoLPA2 (THIRD_PARTY.md)
 ```
@@ -80,7 +68,7 @@ third_party/           the license of the code ported from NekokoLPA2 (THIRD_PAR
   is; a rename does not change behaviour, stored formats or log messages.
 * **Types own their behaviour**: a component is a type with methods (its state
   in fields, constructed with `Default` / `new`), composed by
-  [`Euicc`](../crates/euicc/src/lib.rs); a family of interchangeable parts (BLE
+  [`Euicc`](../freeEUICC/crates/freeeuicc/src/lib.rs); a family of interchangeable parts (BLE
   protocols, transports) is a trait. Pure helpers stay free functions. Borrow
   conflicts are resolved by structure (split borrows, small copies), not with
   `unsafe` aliasing.
@@ -134,7 +122,7 @@ third_party/           the license of the code ported from NekokoLPA2 (THIRD_PAR
   `use_small_heuristics = "Max"`, stable options only). `cargo +stable fmt` at the
   root formats the crates, `cargo fmt` in a chip folder (`firmware/esp32s3`) the
   shared firmware sources; `--check` before a commit. The generated tables and the
-  rjcvm submodule's sources (included by `crates/rjcvm`) carry `#[rustfmt::skip]`
+  rjcvm submodule's sources (included by `freeEUICC/crates/rjcvm`) carry `#[rustfmt::skip]`
   on their `mod` and stay as their generator or repository writes them.
 
 ## Firmware stacks

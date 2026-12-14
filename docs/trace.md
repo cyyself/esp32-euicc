@@ -33,7 +33,7 @@ packets carry the time the exchange ended (so Wireshark's `gsm_sim.response_time
 | `10.0.1.1` → `10.0.1.2` | the USB host |
 | `10.0.2.1` → `10.0.2.2` | the BLE app |
 | `10.0.3.1` → `10.0.3.2` | the console's `apdu` / `cardreset` |
-| `10.0.4.1` → `10.0.4.2` | another board's phone ([relay serve](#a-board-lends-its-own-card)) |
+| `10.0.4.1` → `10.0.4.2` | another board's phone ([vpcd serve](#a-board-lends-its-own-card)) |
 
 With *View → Name Resolution → Resolve Network Addresses* they read `phone → card`,
 `card → phone`, `usb-host`, `ble-app`, `console` (the capture names them). Filter one
@@ -157,43 +157,43 @@ The phone uses another card through the board, over Wi-Fi, and the trace shows w
 two say to each other. The card is one of three:
 
 * **a virtual eUICC**: this repository's eUICC core running on a computer (the host
-  build the tests use, `iso7816_relay.py --virtual`), to test a change of the core with a
+  build the tests use, `vpcd_server.py --virtual`), to test a change of the core with a
   phone without flashing the board, with the core's log on the terminal and a debugger
   at hand;
 * **another esp32-euicc**: its eUICC, which it lends
   ([below](#a-board-lends-its-own-card)), to use a board's profiles from a phone in
   another board;
-* **another ISO 7816 chip** in a card reader of a computer (`iso7816_relay.py --reader`), to
+* **another ISO 7816 chip** in a card reader of a computer (`vpcd_server.py --reader`), to
   trace how a phone talks to it.
 
 ```
-phone -- SIM contacts --> board -+-- Wi-Fi, TCP --> computer: iso7816_relay.py --> virtual eUICC
+phone -- SIM contacts --> board -+-- Wi-Fi, TCP --> computer: vpcd_server.py --> virtual eUICC
                            |     |                                              or a card in a PC/SC reader
-                           |     +-- Wi-Fi, TCP --> another esp32-euicc ("relay serve")
+                           |     +-- Wi-Fi, TCP --> another esp32-euicc ("vpcd serve")
                            +--> the trace (USB, TCP or UDP) --> Wireshark
 ```
 
 It is a debug feature, off by default. Add to the Wi-Fi build above:
 
 ```
-CONFIG_EUICC_ISO7816_RELAY=y
+CONFIG_EUICC_VPCD_CLIENT=y
 CONFIG_EUICC_STK_DEBUG_MENU=y       # to switch it on the phone
 ```
 
-**On the computer**, `tools/iso7816_relay.py` (Python's standard library only) gives the
+**On the computer**, `tools/vpcd_server.py` (Python's standard library only) gives the
 board the card:
 
 ```sh
 cargo +stable build -p euicc-host --release              # a virtual eUICC: the core
-tools/iso7816_relay.py --virtual /tmp/euicc --allow 192.168.1.20
+tools/vpcd_server.py --virtual /tmp/euicc --allow 192.168.1.20
 
-tools/iso7816_relay.py --list                                # or a reader: the readers, the ATR of each card
-tools/iso7816_relay.py --reader AK9563 --allow 192.168.1.20   # this reader's card, to this board
+tools/vpcd_server.py --list                                # or a reader: the readers, the ATR of each card
+tools/vpcd_server.py --reader AK9563 --allow 192.168.1.20   # this reader's card, to this board
 ```
 
 `--reader` is a part of the reader's name (not needed with one reader), `--allow` the
 board's address (`--allow-any`: every computer that reaches the port), `--port` the port
-(7816 by default). It prints each command's header, status word and time, with `-v` the
+(35963 by default, vpcd's). It prints each command's header, status word and time, with `-v` the
 data too. A reader needs pcsc-lite (Debian: `pcscd`), and its card is used exclusively.
 Over SSH `pcscd` may refuse a user without a local session: use `sudo`.
 
@@ -203,27 +203,27 @@ the board adds to its menu, and each command and answer has its own time (Wiresh
 `gsm_sim.response_time` is how long the card took). The phone's PPS stays with the board.
 
 ```sh
-tools/iso7816_relay.py --reader AK9563 --allow 192.168.1.20 -o - | wireshark -k -i -
+tools/vpcd_server.py --reader AK9563 --allow 192.168.1.20 -o - | wireshark -k -i -
 # the reader on another machine (with trace_pcap.py beside the script):
-ssh pc sudo python3 iso7816_relay.py --reader AK9563 --allow 192.168.1.20 -o - | wireshark -k -i -
+ssh pc sudo python3 vpcd_server.py --reader AK9563 --allow 192.168.1.20 -o - | wireshark -k -i -
 ```
 
 `--virtual` keeps the virtual card's storage in the directory given, the same as
 `--state` of `tools/lpac_bridge.py`, which can download profiles into it (not while
-`iso7816_relay.py` runs). `EUICC_LOG=3` shows the core's debug log. After a change, build the
-library and start `iso7816_relay.py` again: the board connects again, and the phone's next
+`vpcd_server.py` runs). `EUICC_LOG=3` shows the core's debug log. After a change, build the
+library and start `vpcd_server.py` again: the board connects again, and the phone's next
 card reset runs the new core.
 
 **On the board's console:**
 
 ```
-relay <ip>[:<port>]     the computer (port 7816 by default), and the relay on
-relay on | relay off    kept across restarts
-relay forget            no computer
-relay                   the state: the connection, whose the phone's session is
+vpcd client <ip>[:<port>]       the computer (port 35963 by default), and the relay on
+vpcd client on | vpcd client off   kept across restarts
+vpcd client forget              no computer
+vpcd                            the state: the connection, whose the phone's session is
 ```
 
-or on the phone, with the debug menu: SIM Toolkit → Debug → Trace → Relay. While the phone
+or on the phone, with the debug menu: SIM Toolkit → Debug → Trace → vpcd client. While the phone
 uses the other card it shows that card's toolkit menu instead, with an item the board
 adds, **Use the board's eUICC**, which turns the relay off (a card without a menu gets
 one with this item).
@@ -249,7 +249,8 @@ one with this item).
 * **Failures:** if the computer, the link or the card fails during a command, the later
   commands of the session get `6F00` until the phone resets the card (restart it). No
   command is sent twice, as the first may have run. A connection lost between two
-  commands is made again, and the session goes on if the card was not reset meanwhile.
+  commands is made again, but the session does not go on: the card may have been reset
+  meanwhile, and the messages cannot tell.
   While the card cannot be used (one taken out of the reader), the phone's new sessions
   are the board's eUICC's.
 * **The board's eUICC** stays usable over USB and Bluetooth meanwhile.
@@ -260,16 +261,36 @@ A board can also be the other end, in place of the computer: its eUICC is then t
 of a phone in another board. On the console of the board that lends it:
 
 ```
-relay serve <a>[/<n>],...   lend this card to these boards (addresses, networks), on port 7816
-relay serve off             kept across restarts, as the list is
+vpcd serve <a>[/<n>],...   lend this card to these boards (addresses, networks), on port 35963
+vpcd serve off             kept across restarts, as the list is
 ```
 
-or in its SIM Toolkit menu, Debug → Trace → Relay → Lend this card; and on the other one
-`relay <address of the first>`. One board at a time uses the card,
+or in its SIM Toolkit menu, Debug → Trace → vpcd client → Lend this card; and on the other
+one `vpcd client <address of the first>`. One board at a time uses the card,
 and only while no phone uses it through the lending board's own SIM contacts: while the
 slot is empty, or its phone is itself relayed to another card. When that changes, the
 other phone's next session is its own board's eUICC again. Its commands are in the
 lending board's trace as `10.0.4.1` → `10.0.4.2` ("relay").
+
+### The messages
+
+The relay speaks the messages of vsmartcard's virtual smart card reader
+([vsmartcard](https://frankmorgner.github.io/vsmartcard/virtualsmartcard/README.html)):
+the board is the reader (vpcd), the computer or the lending board the card (vicc), which
+listens, as `vicc --reversed` does. A message is the length of its payload (2 bytes,
+big-endian) and the payload: from the board a control byte (`00` power off, `01` power on,
+`02` reset, `04` the ATR, please) or a command APDU, from the card the ATR or the answer to
+a command. A card that cannot answer closes the connection. So other programs that speak
+them can be the computer's end too:
+
+* freeEUICC's `freeeuicc vpcd --listen 35963 --allow <the board's address>` (the
+  `freeEUICC/` submodule's command line): the standard eUICC this board's card is built
+  on, with its own state, as the phone's card;
+* vsmartcard's `vicc --type relay --reversed --reader <n>` for a card in a reader
+  (without `vpcd_server.py`'s trace and checks; not tried here).
+
+The lending board serves any vpcd in reversed mode the same way: a computer's PC/SC
+programs then see its eUICC as a card in a reader.
 
 ### Security
 

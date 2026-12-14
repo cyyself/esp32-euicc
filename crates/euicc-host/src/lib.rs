@@ -16,7 +16,7 @@ use std::fmt::Write as _;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub use euicc;
-use euicc::platform::{DeviceId, Level, Platform, RandomError, StorageError, UNIQUE_ID_LEN};
+use euicc::platform::{Board, DeviceId, Level, Platform, RandomError, StorageError, UNIQUE_ID_LEN};
 
 // ------------------------------------------------------------------ heap
 
@@ -243,17 +243,6 @@ impl Platform for HostPlatform {
         }
     }
 
-    fn device_id(&self) -> DeviceId {
-        let mut mac = [0u8; 6];
-        let mut uid = [0u8; UNIQUE_ID_LEN];
-        if let Some(f) = self.port().and_then(|p| p.device_id) {
-            // SAFETY: buffers of 6 and 16 bytes.
-            unsafe { f(mac.as_mut_ptr(), uid.as_mut_ptr()) };
-        }
-        // an all-zero ID: the chip has none
-        DeviceId { mac, unique_id: (uid != [0; UNIQUE_ID_LEN]).then_some(uid) }
-    }
-
     fn log(&self, level: Level, args: std::fmt::Arguments<'_>) {
         let Some(f) = self.port().and_then(|p| p.log) else { return };
         let mut s = String::new();
@@ -264,6 +253,19 @@ impl Platform for HostPlatform {
             // SAFETY: a NUL-terminated message.
             unsafe { f(level as c_int, c.as_ptr()) };
         }
+    }
+}
+
+impl Board for HostPlatform {
+    fn device_id(&self) -> DeviceId {
+        let mut mac = [0u8; 6];
+        let mut uid = [0u8; UNIQUE_ID_LEN];
+        if let Some(f) = self.port().and_then(|p| p.device_id) {
+            // SAFETY: buffers of 6 and 16 bytes.
+            unsafe { f(mac.as_mut_ptr(), uid.as_mut_ptr()) };
+        }
+        // an all-zero ID: the chip has none
+        DeviceId { mac, unique_id: (uid != [0; UNIQUE_ID_LEN]).then_some(uid) }
     }
 }
 
@@ -308,12 +310,12 @@ unsafe fn c_string(s: *const c_char) -> String {
 
 use euicc::ble::Proto;
 use euicc::transport::ccid::{self, Ccid, Level as CcidLevel};
-use euicc::transport::{t0, Interface};
-use euicc::{Config, Euicc, StkMenu};
+use euicc::transport::Interface;
+use euicc::{BoardCard, Config, Euicc, StkMenu};
 use std::sync::Mutex;
 
 /// The card, owned by the library (one per process).
-struct CardCell(Option<Euicc>);
+struct CardCell(Option<Box<Euicc>>);
 // SAFETY: the card is only reached through the CARD mutex; Python calls the
 // library from one thread at a time.
 unsafe impl Send for CardCell {}
@@ -378,7 +380,7 @@ pub unsafe extern "C" fn euicc_default_config(cfg: *mut CConfig) {
         cfg.write(CConfig {
             ta1: d.ta1,
             class_ind: d.class_indicator,
-            uicc_char: d.uicc_char,
+            uicc_char: d.card.uicc_char,
             root_ds_address: DEFAULT_ROOT_DS.as_ptr(),
             default_dp_address: c"".as_ptr(),
             aram_hashes: DEFAULT_ARAM.as_ptr(),
@@ -389,7 +391,7 @@ pub unsafe extern "C" fn euicc_default_config(cfg: *mut CConfig) {
             ble_tx_dbm: euicc::ESP32S3_TX_DBM.as_ptr(),
             ble_tx_dbm_n: euicc::ESP32S3_TX_DBM.len() as c_int,
             ble_tx_dbm_default: d.ble_tx_dbm_default.into(),
-            pin_counter_first: d.pin_counter_first as c_int,
+            pin_counter_first: d.card.pin_counter_first as c_int,
         })
     }
 }
@@ -404,11 +406,11 @@ pub unsafe extern "C" fn euicc_init(cfg: *const CConfig) -> c_int {
         let s = unsafe { &*cfg };
         c.ta1 = s.ta1;
         c.class_indicator = s.class_ind;
-        c.uicc_char = s.uicc_char;
+        c.card.uicc_char = s.uicc_char;
         // SAFETY: NULL or NUL-terminated strings.
         unsafe {
-            c.root_ds_address = c_string(s.root_ds_address);
-            c.default_dp_address = c_string(s.default_dp_address);
+            c.card.root_ds_address = c_string(s.root_ds_address);
+            c.card.default_dp_address = c_string(s.default_dp_address);
             c.aram_hashes = c_string(s.aram_hashes);
             c.ble_address_suffix = c_string(s.ble_hw_suffix);
         }
@@ -424,9 +426,9 @@ pub unsafe extern "C" fn euicc_init(cfg: *const CConfig) -> c_int {
             unsafe { std::slice::from_raw_parts(s.ble_tx_dbm, s.ble_tx_dbm_n as usize) }.to_vec()
         };
         c.ble_tx_dbm_default = s.ble_tx_dbm_default.clamp(i8::MIN.into(), i8::MAX.into()) as i8;
-        c.pin_counter_first = s.pin_counter_first != 0;
+        c.card.pin_counter_first = s.pin_counter_first != 0;
     }
-    let e = Euicc::new(c);
+    let e = euicc::new(c);
     CARD.lock().unwrap_or_else(|p| p.into_inner()).0 = Some(e);
     // a new card: the BLE session and the reader's slot state of the old one
     // end with it (the reader keeps its exchange level)
@@ -500,14 +502,15 @@ pub unsafe extern "C" fn euicc_process_apdu(c: *const u8, cl: usize, r: *mut u8,
 pub unsafe extern "C" fn t0_transceive(c: *const u8, cl: usize, r: *mut u8, rm: usize) -> usize {
     // SAFETY: see above.
     let c = unsafe { input(c, cl) };
-    let response = with_card(None, |e| t0::transceive(e, c, rm));
+    let response = with_card(None, |e| e.transceive(Interface::Terminal, c, rm));
     // SAFETY: the response is at most rm bytes.
-    response.map_or(0, |response| unsafe { put(&response.to_bytes(), r, rm) })
+    response.map_or(0, |response| unsafe { put(&response, r, rm) })
 }
 
-/// The host interface of its number (`EUICC_IF_USB`, `EUICC_IF_BLE`).
+/// The host interface of its number (`EUICC_IF_USB`, `EUICC_IF_BLE`); not the
+/// terminal's (0), whose answers and session are the terminal's.
 fn interface(iface: c_int) -> Option<Interface> {
-    usize::try_from(iface).ok().and_then(Interface::from_index)
+    usize::try_from(iface).ok().and_then(Interface::from_index).filter(|&i| i != Interface::Terminal)
 }
 
 /// # Safety
@@ -517,7 +520,7 @@ pub unsafe extern "C" fn euicc_iface_transceive(iface: c_int, c: *const u8, cl: 
     // SAFETY: see above.
     let c = unsafe { input(c, cl) };
     let Some(iface) = interface(iface) else { return 0 };
-    let response = with_card(None, |e| e.host_transceive(iface, c, rm));
+    let response = with_card(None, |e| e.transceive(iface, c, rm));
     // SAFETY: the response is at most rm bytes.
     response.map_or(0, |response| unsafe { put(&response, r, rm) })
 }
@@ -525,7 +528,7 @@ pub unsafe extern "C" fn euicc_iface_transceive(iface: c_int, c: *const u8, cl: 
 #[no_mangle]
 pub extern "C" fn euicc_iface_reset(iface: c_int) {
     if let Some(iface) = interface(iface) {
-        with_card((), |e| e.reset_host_interface(iface))
+        with_card((), |e| e.reset_interface(iface))
     }
 }
 
@@ -746,7 +749,7 @@ pub extern "C" fn euicc_ble_disconnect() {
 #[no_mangle]
 pub unsafe extern "C" fn euicc_ble_protocols(out: *mut u8, max: usize) -> usize {
     let protocols: Vec<u8> =
-        with_card(Vec::new(), |e| e.blecfg.settings().protocols().iter().map(|&p| p as u8).collect());
+        with_card(Vec::new(), |e| e.board().blecfg.settings().protocols().iter().map(|&p| p as u8).collect());
     let n = protocols.len().min(max);
     if n > 0 {
         // SAFETY: n <= max bytes.
@@ -766,7 +769,7 @@ pub unsafe extern "C" fn euicc_ble_name(proto: c_int, out: *mut c_char, max: usi
     if max == 0 {
         return 0;
     }
-    let name = with_card(String::new(), |e| e.blecfg.settings().protocol(p).name().into());
+    let name = with_card(String::new(), |e| e.board().blecfg.settings().protocol(p).name().into());
     let n = name.len().min(max - 1);
     // SAFETY: n + 1 <= max bytes.
     unsafe {
@@ -849,8 +852,8 @@ static CONSTS: Table<[Const; 12]> = Table([
     cst!("CCID_LEVEL_SHORT_APDU", CcidLevel::ShortApdu as u8),
     cst!("CCID_HDR_LEN", ccid::HEADER_LEN),
     cst!("CCID_MAX_MSG", ccid::MAX_MESSAGE_LEN),
-    cst!("EUICC_IF_USB", Interface::Usb as u8),
-    cst!("EUICC_IF_BLE", Interface::Ble as u8),
+    cst!("EUICC_IF_USB", euicc::transport::USB as u8),
+    cst!("EUICC_IF_BLE", euicc::transport::BLE as u8),
     cst!("EUICC_MAX_PROFILES", euicc::EUICC_MAX_PROFILES),
     cst!("CURVE_NIST_P256", 0),
     cst!("CURVE_BRP_P256", 1),

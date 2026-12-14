@@ -13,12 +13,12 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use esp_idf_svc::hal::cpu::Core;
 use euicc::apdu::Response;
-use euicc::card::console::CONSOLE_MAX;
+use euicc::console::CONSOLE_MAX;
 use euicc::platform::{Hex, Level};
 use euicc::transport::ccid::{self, Ccid};
 use euicc::transport::t0::{self, CommandData, DataFetch, Exchange, Header, T0Card, T0Error, T0Io};
-use euicc::transport::Interface;
-use euicc::{Config, Euicc};
+use euicc::transport::{Interface, BLE, USB};
+use euicc::{BoardCard, Config, Euicc};
 
 use crate::idf::rtos::{self, TaskHandle, TaskSpec};
 use crate::iso7816::{self, HostWatch, Sim};
@@ -98,7 +98,7 @@ pub(crate) enum Job {
     /// ... and the self test.
     Selftest,
     /// Ask the terminal to reset the card, for a relayed session.
-    #[cfg(esp_idf_euicc_iso7816_relay)]
+    #[cfg(esp_idf_euicc_vpcd_client)]
     HandOver,
 }
 
@@ -167,7 +167,7 @@ pub(crate) fn session_running_ms() -> Option<u32> {
 static TERMINAL_SESSIONS: AtomicU32 = AtomicU32::new(0);
 
 /// The number of the terminal's session now.
-#[cfg(esp_idf_euicc_iso7816_relay)]
+#[cfg(esp_idf_euicc_vpcd_client)]
 pub(crate) fn terminal_sessions() -> u32 {
     TERMINAL_SESSIONS.load(Ordering::Acquire)
 }
@@ -249,12 +249,12 @@ enum Serving {
 
 /// The core plus what the card task serves besides the SIM contacts.
 struct CardTask {
-    euicc: Euicc,
+    euicc: Box<Euicc>,
     ccid: Ccid,
     platform: &'static EspPlatform,
-    /// The terminal's session is relayed to another card (`CONFIG_EUICC_ISO7816_RELAY`).
-    #[cfg(esp_idf_euicc_iso7816_relay)]
-    relay: Option<crate::iso7816_relay::Session>,
+    /// The terminal's session is relayed to another card (`CONFIG_EUICC_VPCD_CLIENT`).
+    #[cfg(esp_idf_euicc_vpcd_client)]
+    relay: Option<crate::vpcd_client::Session>,
 }
 
 impl CardTask {
@@ -308,7 +308,7 @@ impl CardTask {
         self.euicc.set_terminal_active(true);
         let end = t0::session(self, sim); // sends the ATR, then card_reset()
         SESSION_SINCE_MS.store(0, Ordering::Release);
-        #[cfg(esp_idf_euicc_iso7816_relay)]
+        #[cfg(esp_idf_euicc_vpcd_client)]
         {
             self.relay = None; // the relayed session, if it was one, is over
         }
@@ -361,7 +361,7 @@ impl CardTask {
     fn usb_reset_if_pending(&mut self) {
         if usb_ccid::take_bus_reset() {
             self.ccid = Ccid::new(ccid::Level::ShortApdu);
-            self.euicc.reset_host_interface(Interface::Usb);
+            self.euicc.reset_interface(USB);
         }
     }
 
@@ -369,25 +369,24 @@ impl CardTask {
         match op {
             Op::Ccid { session, .. } if !session.is_current() => Err(Refused::StaleBusSession),
             Op::Ccid { message, .. } => {
-                let answer = self.ccid.process(&mut self.euicc, &message, usb_ccid::ANSWER_MAX).unwrap_or_default();
+                let answer = self.ccid.process(&mut *self.euicc, &message, usb_ccid::ANSWER_MAX).unwrap_or_default();
                 trace_ccid(&message, &answer);
                 Ok(answer)
             }
             Op::Ble { capdu, max } => {
-                let rapdu =
-                    self.euicc.host_transceive(Interface::Ble, &capdu, max.min(RESPONSE_MAX)).unwrap_or_default();
+                let rapdu = self.euicc.transceive(BLE, &capdu, max.min(RESPONSE_MAX)).unwrap_or_default();
                 trace::host_apdu(Source::Ble, &capdu, &rapdu);
                 Ok(rapdu)
             }
             Op::BleReset { atr: sent } => {
-                self.euicc.reset_host_interface(Interface::Ble);
+                self.euicc.reset_interface(BLE);
                 let atr = self.euicc.host_atr();
                 if sent {
                     trace::host_atr(Source::Ble, &atr); // (the end of a session sends none)
                 }
                 Ok(atr)
             }
-            // the core's console commands (id, prov, ble, stk, eid, aram): the reply,
+            // the card's console commands (id, prov, ble, stk, eid, aram, version): the reply,
             // empty if the line is not one of them
             Op::Console(line) => Ok(self.euicc.console_command(&line, CONSOLE_MAX).unwrap_or_default().into_bytes()),
             Op::Call(f) => {
@@ -397,8 +396,7 @@ impl CardTask {
             // the console as terminal: only without a terminal session
             Op::Apdu(_) | Op::Reset | Op::Flush if iso7816::rst_high() => Err(Refused::TerminalSession),
             Op::Apdu(capdu) => {
-                let rapdu =
-                    t0::transceive(&mut self.euicc, &capdu, RESPONSE_MAX).map(|r| r.to_bytes()).unwrap_or_default();
+                let rapdu = self.euicc.transceive(Interface::Terminal, &capdu, RESPONSE_MAX).unwrap_or_default();
                 trace::host_apdu(Source::Console, &capdu, &rapdu);
                 Ok(rapdu)
             }
@@ -432,8 +430,8 @@ impl CardTask {
                 }
             }
             Job::LogLevel(level) => self.platform.set_log_level(level),
-            #[cfg(esp_idf_euicc_iso7816_relay)]
-            Job::HandOver => crate::iso7816_relay::ask_for_reset(&mut self.euicc),
+            #[cfg(esp_idf_euicc_vpcd_client)]
+            Job::HandOver => crate::vpcd_client::ask_for_reset(&mut self.euicc),
             Job::Selftest => {
                 if iso7816::rst_high() {
                     log::error!(target: "iso7816", "selftest refused: a card session is active (RST high)");
@@ -472,43 +470,42 @@ fn log_task_status() {
     log::info!(target: "iso7816", "stack bytes never used:{}", others.trim_end_matches(','));
 }
 
-/// The core during a T=0 session, plus the idle work (host requests, storage).
+/// The card during a T=0 / T=1 session (the eUICC's, or the other card's of a
+/// relayed session), plus the idle work (host requests, storage).
 impl T0Card for CardTask {
     fn trace(&mut self, exchange: Exchange<'_>) {
         trace::exchange(exchange);
     }
-    fn t0_state(&mut self) -> &mut t0::State {
-        #[cfg(esp_idf_euicc_iso7816_relay)]
+    fn command(&mut self, header: &Header, data: Option<&[u8]>, fetch: Option<&mut dyn DataFetch>) -> Response {
+        #[cfg(esp_idf_euicc_vpcd_client)]
         if let Some(relay) = self.relay.as_mut() {
-            return relay.t0_state();
+            return relay.command(header, data);
         }
-        self.euicc.t0_state()
-    }
-    fn interface(&self) -> Interface {
-        self.euicc.interface()
-    }
-    fn process_apdu(&mut self, capdu: &[u8], max: usize, fetch: Option<&mut dyn DataFetch>) -> Response {
-        #[cfg(esp_idf_euicc_iso7816_relay)]
-        if let Some(relay) = self.relay.as_mut() {
-            return relay.transmit(capdu, max);
-        }
-        self.euicc.process_apdu(capdu, max, fetch)
+        self.euicc.command(header, data, fetch)
     }
     fn command_data(&mut self, header: &Header) -> CommandData {
-        #[cfg(esp_idf_euicc_iso7816_relay)]
-        if self.relay.is_some() {
-            return euicc::transport::relay::command_data(header);
+        #[cfg(esp_idf_euicc_vpcd_client)]
+        if let Some(relay) = self.relay.as_mut() {
+            return relay.command_data(header);
         }
-        self.euicc.command_data(header)
+        T0Card::command_data(&mut *self.euicc, header)
+    }
+    fn command_t1(&mut self, capdu: &[u8]) -> Response {
+        #[cfg(esp_idf_euicc_vpcd_client)]
+        if let Some(relay) = self.relay.as_mut() {
+            // the other card answers as on T=0: the TPDU, and its 61xx / 6Cxx resolved
+            return relay.command_t1(capdu);
+        }
+        T0Card::command_t1(&mut *self.euicc, capdu)
     }
     fn atr(&mut self) -> Vec<u8> {
         self.euicc.atr()
     }
     fn card_reset(&mut self) {
-        self.euicc.card_reset(); // (also ends its last session before a relayed one)
-        #[cfg(esp_idf_euicc_iso7816_relay)]
+        T0Card::card_reset(&mut *self.euicc); // (also ends its last session before a relayed one)
+        #[cfg(esp_idf_euicc_vpcd_client)]
         {
-            self.relay = crate::iso7816_relay::begin();
+            self.relay = crate::vpcd_client::begin();
             if self.relay.is_some() {
                 // the other card answers this session: a profile switch over USB or
                 // BLE needs no REFRESH of the terminal's
@@ -517,18 +514,10 @@ impl T0Card for CardTask {
         }
     }
     fn ta1(&self) -> u8 {
-        self.euicc.ta1()
+        T0Card::ta1(&*self.euicc)
     }
     fn offers_t1(&self) -> bool {
-        self.euicc.offers_t1()
-    }
-    fn process_apdu_t1(&mut self, capdu: &[u8], header: &Header, data: Option<&[u8]>, ne: usize) -> Response {
-        #[cfg(esp_idf_euicc_iso7816_relay)]
-        if self.relay.is_some() {
-            // the other card answers as on T=0: the TPDU, and its 61xx / 6Cxx resolved
-            return t0::t1_over_t0(self, header, data, ne);
-        }
-        self.euicc.process_apdu_t1(capdu, header, data, ne)
+        T0Card::offers_t1(&*self.euicc)
     }
     fn idle(&mut self) {
         self.handle_requests(Serving::BetweenCommands);
@@ -544,13 +533,13 @@ impl T0Card for CardTask {
 fn card_task(cfg: Config, platform: &'static EspPlatform) -> ! {
     let sim = Sim::new().unwrap_or_else(|e| panic!("iso7816: {e}"));
     let _ = CARD_TASK.set(TaskHandle::current());
-    let euicc = Euicc::new(cfg);
+    let euicc = euicc::new(cfg);
     log::info!(target: "main", "ATR {}", Hex(&euicc.atr()));
     CardTask {
         euicc,
         ccid: Ccid::new(ccid::Level::ShortApdu),
         platform,
-        #[cfg(esp_idf_euicc_iso7816_relay)]
+        #[cfg(esp_idf_euicc_vpcd_client)]
         relay: None,
     }
     .serve_contacts(sim)

@@ -1,20 +1,20 @@
 # Java Card in esp32-euicc
 
-The Java Card runtime is [rjcvm](../rjcvm/README.md), a
+The Java Card runtime is [rjcvm](../freeEUICC/rjcvm/README.md), a
 host-independent Java Card 3.0.x runtime kept in its own repository and mounted
-as the git submodule `rjcvm/` (<https://github.com/cyyself/rjcvm>). esp32-euicc
+as freeEUICC's git submodule `rjcvm/` (<https://github.com/cyyself/rjcvm>). esp32-euicc
 builds with it when the submodule is checked out (`git submodule update --init
-rjcvm`); without it the card works the same,
+--recursive`); without it the card works the same,
 without applets.
 
 ## How the card embeds it
 
-* `crates/rjcvm` is the runtime as a crate of this workspace: its build
+* `freeEUICC/crates/rjcvm` is the runtime as a crate of this workspace: its build
   script finds `rjcvm/src/jc/mod.rs` and compiles it (`cfg(javacard)`);
-  without the submodule, or with `EUICC_NO_JAVACARD=1` in the environment, the
+  without the submodule, or with `FREEEUICC_NO_JAVACARD=1` in the environment, the
   crate is empty. (A path dependency on the submodule's own `Cargo.toml` would
   not build without the submodule.)
-* `crates/euicc/src/javacard/mod.rs` is the card's side:
+* `freeEUICC/crates/freeeuicc/src/javacard/mod.rs` is the card's side:
   * the `jc_*` / `ram_*` hooks the rest of the core calls. With the runtime,
     a hook takes the runtime's state out of the card, runs it with the card
     as its host and puts it back, then acts on the toolkit's menu / event
@@ -34,7 +34,7 @@ without applets.
 
 A SAIP `application` PE carries the load file (CAP components in load order,
 `rjcvm/tools/cap2ijc.py`) and the instances, as on a commercial eUICC. The card
-installs them (`jc_install_profile_app` in `crates/euicc/src/javacard/mod.rs`) through the
+installs them (`jc_install_profile_app` in `freeEUICC/crates/freeeuicc/src/javacard/mod.rs`) through the
 runtime's card content management: the load file, then each instance with its
 C9 and EA (UICC toolkit / access) parameters, as INSTALL [for install] does.
 `host/tests/rsp_e2e.py` shows how to put one into a profile package
@@ -67,10 +67,10 @@ tools/ota_ram.py --pcsc --kic <key> --kid <key> delete <package AID> --related
 With the runtime built in:
 
 * the core's tests (`cargo +stable test -p euicc`) include the runtime's tests
-  with this card as the host (`crates/euicc/src/javacard/tests`: the VM, the
+  with this card as the host (`freeEUICC/crates/freeeuicc/src/javacard/tests`: the VM, the
   toolkit natives and scenarios, FileView, the `jc_diff` battery, the vectors
-  of `crates/euicc/testdata/jc` and `jctk`) and the card-level vectors that need
-  applets (`crates/euicc/testdata/uicc/applet.txt`, `ota/ram.txt`,
+  of `freeEUICC/crates/freeeuicc/testdata/jc` and `jctk`) and the card-level vectors that need
+  applets (`freeEUICC/crates/freeeuicc/testdata/uicc/applet.txt`, `ota/ram.txt`,
   `ota/toolkit.txt`);
 * `fuzz` (`host/tests/fuzz_apdu.py`): the profile with a toolkit applet,
   toolkit sessions, and applet load files with changed bytes (installed when

@@ -18,7 +18,7 @@
 //!   sends NULL bytes in T=0 ([`T0Io::set_t1`]).
 //!
 //! The APDUs are short ones (Lc and Le of one byte).  The response data comes
-//! with the status word ([`super::t0::command_t1`]).
+//! with the status word ([`freeeuicc::transport::apdu::command_t1`]).
 
 use core::convert::Infallible;
 
@@ -499,7 +499,7 @@ pub(super) fn serve<C: T0Card + ?Sized>(card: &mut C, io: &mut dyn T0Io) -> Resu
                 io.set_busy(true);
                 let parsed = if too_long { None } else { parse_apdu(capdu) };
                 let (header, response) = match parsed {
-                    Some((header, data, ne)) => (header, t0::command_t1(card, capdu, &header, data, ne)),
+                    Some((header, _, _)) => (header, card.command_t1(capdu)),
                     None => {
                         let mut h = [0u8; 4];
                         let n = capdu.len().min(4);

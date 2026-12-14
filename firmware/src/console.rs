@@ -37,8 +37,6 @@ const TX_BUFFER: usize = 1024;
 const LINE_MAX: usize = 1399;
 /// The most bytes of an "apdu" command (a short command APDU fits).
 const APDU_MAX: usize = 300;
-/// The longest list of "aram <list>".
-const ARAM_LIST_MAX: usize = 399;
 /// How long the console sleeps when no input is there.
 const IDLE_POLL: Duration = Duration::from_millis(20);
 
@@ -56,8 +54,10 @@ ble                     the Bluetooth settings; ble on|off, ble txpower <dBm>|-,
                         ble protocol <p>[,<p>...]|-, ble name [<p>] <name>|-,
                         ble password [<p>] <password>|-
                         (p: 9esim linklan estk estkred beesim)
-stk [on|off]            the SIM Toolkit menu
-aram [<sha1>,...|*|community|-]  the ARA-M rules (which Android apps may use the eUICC)
+stk [on|off]            the board's SIM Toolkit menu (off: the profile's applets' menu)
+aram [<sha1>,...|*|community|-]  the ARA-M rules (which Android apps may use the eUICC);
+                        aram on|off (off: a standard eUICC, with stk off)
+version                 the build: the commits of esp32-euicc, freeEUICC and rjcvm
 prov begin|put|keygen|commit|abort|default  the identity (tools/euicc_prov.py)
 factory-reset           delete the profiles, notifications and settings, the trace's and
                         Wi-Fi's too (not the identity)
@@ -77,12 +77,14 @@ wifi                    Wi-Fi: its state; wifi on|off, wifi scan,
                         spaces in double quotes: wifi \"My Net\" pw), wifi forget
 ";
 /// ... of a build with the relay ...
-#[cfg(esp_idf_euicc_iso7816_relay)]
+#[cfg(esp_idf_euicc_vpcd_client)]
 const HELP_RELAY: &str = "\
-relay                   the relay: its state; relay <ip>[:<port>] (the phone uses the
-                        SIM of a computer that runs iso7816_relay.py: docs/trace.md), relay on|off,
-                        relay forget (the address); relay serve <address>[/<prefix>],...|off
-                        (lend this card to these boards, while no phone uses it here)
+vpcd                    the vpcd client (a test feature): its state;
+                        vpcd client <ip>[:<port>] (the phone uses the card of a computer
+                        that runs vpcd_server.py, port 35963 by default: docs/trace.md),
+                        vpcd client on|off, vpcd client forget (the address);
+                        vpcd serve <address>[/<prefix>],...|off (lend this card to these
+                        boards, while no phone uses it here)
 ";
 /// ... and of the console itself.
 const HELP_CONSOLE: &str = "\
@@ -133,22 +135,6 @@ fn console_core(line: &str) {
     let _ = out.flush();
 }
 
-/// "aram <sha1>[,<sha1>|*...]", or "aram -" to go back to the build default.
-fn set_aram(list: &str) {
-    if list.len() > ARAM_LIST_MAX {
-        outln!("aram: list too long");
-        return;
-    }
-    let list = if list == "-" { String::new() } else { list.to_owned() };
-    let shown = if list.is_empty() { "(build default)".to_owned() } else { list.clone() };
-    // reported once the card task has stored them
-    match card::call(move |euicc| euicc.set_aram_hashes(&list)) {
-        Ok(Ok(())) => outln!("ARA-M rules set to '{shown}'"),
-        Ok(Err(e)) => outln!("aram: {e}"),
-        Err(_) => outln!("ERR busy"),
-    }
-}
-
 /// "wifi <ssid> [<password>]", "wifi off": the network the Wi-Fi trace joins.
 #[cfg(esp_idf_euicc_wifi_trace)]
 fn wifi(args: &str) {
@@ -160,15 +146,16 @@ fn wifi(_args: &str) {
     outln!("ERR no Wi-Fi in this build (CONFIG_EUICC_WIFI_TRACE)");
 }
 
-/// "relay", "relay <ip>[:<port>]", "relay on|off", "relay forget": the relay.
-#[cfg(esp_idf_euicc_iso7816_relay)]
-fn relay(args: &str) {
-    crate::iso7816_relay::console(args);
+/// "vpcd", "vpcd client [<ip>[:<port>] | on | off | forget]", "vpcd serve ...": the
+/// vpcd client.
+#[cfg(esp_idf_euicc_vpcd_client)]
+fn vpcd(args: &str) {
+    crate::vpcd_client::console(args);
 }
 
-#[cfg(not(esp_idf_euicc_iso7816_relay))]
-fn relay(_args: &str) {
-    outln!("ERR no relay in this build (CONFIG_EUICC_ISO7816_RELAY)");
+#[cfg(not(esp_idf_euicc_vpcd_client))]
+fn vpcd(_args: &str) {
+    outln!("ERR no vpcd client in this build (CONFIG_EUICC_VPCD_CLIENT)");
 }
 
 /// "help".
@@ -177,7 +164,7 @@ fn help() {
     let _ = out.write_all(HELP.as_bytes());
     #[cfg(esp_idf_euicc_wifi_trace)]
     let _ = out.write_all(HELP_WIFI.as_bytes());
-    #[cfg(esp_idf_euicc_iso7816_relay)]
+    #[cfg(esp_idf_euicc_vpcd_client)]
     let _ = out.write_all(HELP_RELAY.as_bytes());
     let _ = out.write_all(HELP_CONSOLE.as_bytes());
 }
@@ -215,7 +202,7 @@ fn command(line: &str) {
             "factory-reset" => card::post(Job::FactoryReset),
             "trace" => trace::console(""),
             "wifi" => wifi(""),
-            "relay" => relay(""),
+            "vpcd" => vpcd(""),
             "help" | "?" => help(),
             "echo" => set_echo(""),
             "" => {}
@@ -225,11 +212,10 @@ fn command(line: &str) {
             Some(capdu) => console_apdu(Op::Apdu(capdu)),
             None => outln!("R:"), // no answer: nothing was sent
         },
-        Some(("aram", list)) => set_aram(list),
         Some(("log", level)) => set_log_level(level),
         Some(("trace", args)) => trace::console(args),
         Some(("wifi", args)) => wifi(args),
-        Some(("relay", args)) => relay(args),
+        Some(("vpcd", args)) => vpcd(args),
         Some(("echo", args)) => set_echo(args.trim()),
         Some(_) => console_core(line),
     }

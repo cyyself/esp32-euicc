@@ -1,4 +1,4 @@
-"""Python binding of the eUICC core (crates/euicc) for the host.
+"""Python binding of the board's eUICC (crates/euicc, on freeEUICC) for the host.
 
 The core is built as a shared library with a C ABI by crates/euicc-host
 (`cargo +stable build -p euicc-host --release`: target/release/libeuicc_host.so).
@@ -363,7 +363,7 @@ class Euicc:
         return tuple(out)
 
     def has_javacard(self):
-        """the core was built with the Java Card runtime (the rjcvm/ submodule)"""
+        """the core was built with the Java Card runtime (freeEUICC's rjcvm/ submodule)"""
         try:
             return bool(self.lib.euicc_has_javacard())
         except AttributeError:

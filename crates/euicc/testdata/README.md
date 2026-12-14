@@ -1,33 +1,39 @@
-# Test vectors of the core
+# Test vectors of the board's card
 
 Recorded answers that the unit tests of `crates/euicc` replay
-(`cargo +stable test -p euicc`). Most of them were recorded from the C
+(`cargo +stable test -p euicc`): the board's part of the card. The vectors of
+the standard card (the UICC, RSP, OTA, the Java Card runtime) are freeEUICC's
+(`freeEUICC/crates/freeeuicc/testdata`). They were recorded from the C
 implementation this core was ported from: its host library ran the same
 inputs, and the Rust tests check that the Rust code gives the same outputs and
-stored bytes. Where the Rust core corrected a C behaviour, the replaying test
-runs under `crate::CCompat::on()`, and `crate::c_compat()` then gives the C
-answer; the corrected behaviour has its own unit test.
+stored bytes. The card-level ones (`stk/`) are replayed by freeEUICC's runner
+(`freeeuicc::vectors`, the feature "testing") with the C behaviour on
+(`freeeuicc::CCompat`), where the Rust card corrected one.
 
 | Directory | What | Replayed by |
 |---|---|---|
-| `milenage/`, `tuak/` | random inputs and the C results | `uicc/naa/` |
-| `cert/`, `crl/`, `identity/` | certificates, CRLs, identity images (generated keys) and the C results | `rsp/cert.rs`, `rsp/crl.rs`, `rsp/identity.rs` |
-| `fs/` | file systems built from profile packages, storage sequences, FCPs, a C storage image | `uicc/fs.rs`, `saip/` |
-| `uicc/` | APDU-level sessions of the UICC side | `uicc/` |
-| `rsp/` | ES10 sessions against the SM-DP+ of `host/tests/rsp_e2e.py`, NIST and BRP, with the stored data | `es10/`, `rsp/profiles.rs` |
-| `ota/`, `stk/` | OTA (RFM, RAM), the SIM Toolkit menu and the console | `uicc/ota/`, `uicc/stk/`, `card/console/` |
+| `stk/` | the SIM Toolkit board menu, the BLE settings through it, the menu on and off, and the console | `board/menu.rs`, `console/` |
 | `t0/`, `ccid/` | the T=0 and USB CCID engines | `transport/` |
 | `ble/`, `blecfg/` | the BLE protocol engines (`nble.rs` is the 9eSIM one) and the BLE settings | `ble/` |
-| `jc/`, `jctk/` | the Java Card runtime and toolkit: load files, steps, stored records, fuzz results | `javacard/` |
 
-The vector files are not edited by hand. Their generators drove the C host
-library through `host/pyeuicc.py`, so they cannot run here any more; they are
-on branch `legacy-c` (`gen_c_vectors.py`, `fs/make_vectors.py`,
-`uicc/gen_vectors.py`, `rsp/make_vectors.py`, `ota/gen_vectors.py`,
-`stk/gen_vectors.py`, `t0/gen.py`, `ble/gen.py`, `blecfg/gen.py`). The
-generators of `jc/` and `jctk/` used the C Java Card runtime, which was removed
-earlier: they are on branch `javacard-snapshot` (`jc/gen_jc_vectors.py`,
-`jc/gen_jc_fuzz.py`, `jctk/gen_jctk_vectors.py`).
+The generators drove the C host library through `host/pyeuicc.py`, so they
+cannot run here any more; they are on branch `legacy-c` (`stk/gen_vectors.py`,
+`t0/gen.py`, `ble/gen.py`, `blecfg/gen.py`).
 
-`jc/crypto_kat.txt` does not come from the C code: `jc/gen_crypto_kat.py` makes
-it with Python's hashlib, hmac, zlib and the `cryptography` package.
+The answers that the card on freeEUICC gives differently on purpose were changed
+in the files, each with a comment where it is not plain:
+
+* `stk/console.txt`: "aram" takes a hash list (and "on" / "off"), as the
+  firmware's console did.
+* `stk/stkonoff.txt`, `stk/ble.txt`: with the board's menu off the card's menu
+  is the standard one (the profile's toolkit applets', with its title), and it
+  is removed at the phone's next poll also without a terminal session; "stk
+  off" during a dialog lets the dialog end first (the section of
+  `stkonoff.txt` that shows it was written for that).
+* `t0/vectors.txt`: freeEUICC keeps an answer for GET RESPONSE per logical
+  channel (8 per interface; the C core had 4).
+* `ccid/vectors.txt`: a command that is no short APDU (a byte after Le, Lc 0)
+  is answered '6700' without reaching the card.
+
+`FREEEUICC_UPDATE_VECTORS=1 cargo +stable test -p euicc -- vectors_` writes the
+answers of the card-level vectors that differ into the files (review the diff).

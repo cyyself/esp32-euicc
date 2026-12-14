@@ -47,6 +47,7 @@ use esp_idf_svc::hal::delay::BLOCK;
 use esp_idf_svc::hal::task::queue::Queue;
 use esp_idf_svc::sys::{self, EspError};
 use euicc::ble::{BleCard, BleLink, Engines, Proto, ProtoSettings, Settings, SettingsError, MAX_ADVERTISED};
+use euicc::BoardCard;
 
 use crate::card::{self, Op};
 use crate::idf::chip;
@@ -368,14 +369,14 @@ impl BleCard for CardProxy {
     }
 
     fn protocol_settings(&mut self, p: Proto) -> ProtoSettings {
-        card::call(move |e| e.blecfg.settings().protocol(p).clone()).unwrap_or_default()
+        card::call(move |e| e.board().blecfg.settings().protocol(p).clone()).unwrap_or_default()
     }
 
     /// the 9eSIM rename command: the settings belong to the card task (and
     /// saving them needs more stack than this task has)
     fn rename_nine_esim(&mut self, digits: &str, password: &str) -> Result<(), SettingsError> {
         let (d, pw) = (digits.to_owned(), password.to_owned());
-        card::call(move |e| e.blecfg.rename_nine_esim(&d, &pw)).unwrap_or(Err(SettingsError::NotStored))
+        card::call(move |e| e.board().blecfg.rename_nine_esim(&d, &pw)).unwrap_or(Err(SettingsError::NotStored))
     }
 }
 
@@ -396,7 +397,7 @@ fn reconfig() {
     if !RECONFIG.swap(false, SeqCst) {
         return;
     }
-    if let Ok(s) = card::call(|e| Arc::new(e.blecfg.settings().clone())) {
+    if let Ok(s) = card::call(|e| Arc::new(e.board().blecfg.settings().clone())) {
         *lock(&SETTINGS) = Some(s);
     }
     nimble::post_host_event(); // Host::on_host_event: adv_reconcile
@@ -799,8 +800,8 @@ pub(crate) fn start() -> Result<(), EspError> {
         return Err(ERR_NO_MEM);
     }
     let c = card::call(|e| {
-        e.blecfg.on_change(on_cfg_change);
-        Arc::new(e.blecfg.settings().clone())
+        e.board().blecfg.on_change(on_cfg_change);
+        Arc::new(e.board().blecfg.settings().clone())
     })
     .map_err(|_| ERR_INVALID_STATE)?; // the card task does not run
     let w = Box::new(Worker::new());

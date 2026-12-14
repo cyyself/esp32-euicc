@@ -2,7 +2,7 @@
 name = "esp32-euicc-fw"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.86"
 license = "MIT"
 description = "The RISC-V firmware of the eUICC for QEMU: Espressif's QEMU emulates the ESP32-C3, not the ESP32-C6"
 # the sources are shared by the chip folders (firmware/src, firmware/build.rs)

@@ -445,8 +445,8 @@ con ble => state on\ntxpower +0 dBm\nprotocol linklan\nname BLE-eSIM-ESP32-00000
 con ble on => state on\ntxpower +0 dBm\nprotocol linklan\nname BLE-eSIM-ESP32-000000 (default, from the BT address)\npassword 237629 (default, from the MAC: the chip has no unique ID, set one)\nOK\n
 # stk off while the phone shows the menu: SET UP MENU with a null item at its next poll
 con stk off => menu off\nitems "Switch profile" "Bluetooth"\ndummy off (the menu is off)\ndummy-iccid 8999954970753039994\ndummy-imsi 001019197852989\nOK\n
-80F2000C00 => 9000
-80C2000009D30782020181900102 => 9000
+80F2000C00 => 911B
+80C2000009D30782020181900102 => 911B
 reset
 801000000AFFFFFFFF7F9F00DFFF00 => 9000
 flush
@@ -456,7 +456,7 @@ con ble => state on\ntxpower +0 dBm\nprotocol linklan\nname BLE-eSIM-ESP32-00000
 reset
 801000000AFFFFFFFF7F9F00DFFF00 => 9000
 con stk on => menu on\nitems "Switch profile" "Bluetooth"\ndummy presented (no profile enabled)\ndummy-iccid 8999954970753039994\ndummy-imsi 001019197852989\nOK\n
-80F2000C00 => 9000
+80F2000C00 => 9135
 con stk maybe => ERR usage: stk [on|off]\n
 # every profile disabled: the dummy; stk off removes it, stk on brings it back
 con stk off => menu off\nitems "Switch profile" "Bluetooth"\ndummy off (the menu is off)\ndummy-iccid 8999954970753039994\ndummy-imsi 001019197852989\nOK\n

@@ -7,7 +7,7 @@ use core::sync::atomic::{AtomicU8, Ordering};
 
 use esp_idf_svc::log::EspLogger;
 use esp_idf_svc::sys::{self, EspError};
-use euicc::platform::{DeviceId, Level, Platform, RandomError, StorageError, TraceChange, TraceState};
+use euicc::platform::{Board, DeviceId, Level, Platform, RandomError, StorageError, TraceChange, TraceState};
 #[cfg(esp_idf_euicc_wifi_trace)]
 use euicc::platform::{WifiChange, WifiNetwork, WifiState};
 
@@ -122,13 +122,6 @@ impl Platform for EspPlatform {
         (rtos::now_us() / 1000) as u32 // truncated: wraps after 49.7 days
     }
 
-    fn device_id(&self) -> DeviceId {
-        let mac = chip::base_mac().unwrap_or_default();
-        // an all-zero ID: the chip has none (`ESP_EFUSE_OPTIONAL_UNIQUE_ID`)
-        let unique_id = chip::optional_unique_id().filter(|uid| uid.iter().any(|&b| b != 0));
-        DeviceId { mac, unique_id }
-    }
-
     fn log(&self, level: Level, args: fmt::Arguments<'_>) {
         if level as u8 > self.level.load(Ordering::Relaxed) {
             return;
@@ -147,6 +140,17 @@ impl Platform for EspPlatform {
     fn yield_now(&self) {
         rtos::delay_ticks(1); // sleep one tick
     }
+}
+
+/// The board's services: the chip's identity, and what the SIM Toolkit menu's "Debug"
+/// shows and changes (CONFIG_EUICC_STK_DEBUG_MENU).
+impl Board for EspPlatform {
+    fn device_id(&self) -> DeviceId {
+        let mac = chip::base_mac().unwrap_or_default();
+        // an all-zero ID: the chip has none (`ESP_EFUSE_OPTIONAL_UNIQUE_ID`)
+        let unique_id = chip::optional_unique_id().filter(|uid| uid.iter().any(|&b| b != 0));
+        DeviceId { mac, unique_id }
+    }
 
     // the SIM Toolkit menu's "Debug" (CONFIG_EUICC_STK_DEBUG_MENU)
     fn trace_state(&self) -> Option<TraceState> {
@@ -163,14 +167,14 @@ impl Platform for EspPlatform {
         (clk_hz != 0).then_some(euicc::platform::ContactsSpeed { clk_hz, f, d, t1: crate::iso7816::t1() })
     }
 
-    #[cfg(esp_idf_euicc_iso7816_relay)]
+    #[cfg(esp_idf_euicc_vpcd_client)]
     fn relay_state(&self) -> Option<euicc::platform::RelayState> {
-        Some(crate::iso7816_relay::state())
+        Some(crate::vpcd_client::state())
     }
 
-    #[cfg(esp_idf_euicc_iso7816_relay)]
+    #[cfg(esp_idf_euicc_vpcd_client)]
     fn relay_change(&self, change: euicc::platform::RelayChange<'_>) -> Result<(), String> {
-        crate::iso7816_relay::change(change)
+        crate::vpcd_client::change(change)
     }
 
     #[cfg(esp_idf_euicc_wifi_trace)]

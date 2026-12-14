@@ -219,8 +219,8 @@ menu "ESP32 eUICC"
             menu (EUICC_STK_DEBUG_MENU); Wi-Fi is turned on and off on its own.
             Wi-Fi makes the app about 2.2 MB: it needs the large-app layout.
 
-    config EUICC_ISO7816_RELAY
-        bool "Relay: the phone's card sessions to another chip, for tests (debug)"
+    config EUICC_VPCD_CLIENT
+        bool "vpcd client: the phone's card sessions to another chip, for tests (debug)"
         depends on EUICC_WIFI_TRACE
         default n
         help
@@ -228,15 +228,19 @@ menu "ESP32 eUICC"
             the phone on its SIM contacts over Wi-Fi to another chip, and the
             trace shows them (docs/trace.md, "Relay"):
             - a virtual eUICC, the eUICC core running on a computer
-              (tools/iso7816_relay.py --virtual): a change of the core is tried
+              (tools/vpcd_server.py --virtual): a change of the core is tried
               with a phone without flashing the board;
-            - another esp32-euicc, which lends its eUICC ("relay serve");
+            - another esp32-euicc, which lends its eUICC ("vpcd serve");
             - another ISO 7816 chip in a computer's card reader
-              (tools/iso7816_relay.py --reader).
+              (tools/vpcd_server.py --reader).
             The board can lend its own eUICC to another board the same way.
-            Set on the serial console ("relay <IPv4 address>[:<port>]", "relay
-            on|off", "relay serve <addresses>|off") or, with EUICC_STK_DEBUG_MENU,
-            in the SIM Toolkit menu (Debug -> Trace -> Relay).  The phone's next
+            The messages are vsmartcard's (vpcd and vicc): the board is the
+            reader, the computer's end or the lending board the card, which listens
+            on port 35963.
+            Set on the serial console ("vpcd client <IPv4 address>[:<port>]",
+            "vpcd client on|off", "vpcd serve <addresses>|off") or, with
+            EUICC_STK_DEBUG_MENU, in the SIM Toolkit menu (Debug -> Trace ->
+            vpcd client).  The phone's next
             card reset starts a relayed session (the board asks for one, a
             REFRESH, when the relay connects); the eUICC stays usable over USB
             and BLE meanwhile.  It uses the Wi-Fi of EUICC_WIFI_TRACE.  The
@@ -256,9 +260,10 @@ menu "ESP32 eUICC"
         depends on EUICC_STK_MENU
         default n
         help
-            A "Debug" item in the SIM Toolkit menu: "Trace" (the APDU trace's
+            A "Debug" item in the SIM Toolkit menu: "Version" (the build's
+            commits, as the console's "version"), "Trace" (the APDU trace's
             state, the USB trace and, with EUICC_WIFI_TRACE, the TCP trace on
-            and off, the UDP address, with EUICC_ISO7816_RELAY the relay) and with
+            and off, the UDP address, with EUICC_VPCD_CLIENT the relay) and with
             EUICC_WIFI_TRACE "Wi-Fi" (on and off, a network chosen from a scan or
             entered on the phone; docs/trace.md).  Anyone holding the phone can then
             send what the card exchanges, PINs and authentication data

@@ -25,9 +25,9 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, '..')
-# the Java Card test applets; cap2ijc.py of the Java Card runtime (the rjcvm/ submodule)
+# the Java Card test applets; cap2ijc.py of the Java Card runtime (freeEUICC's rjcvm/ submodule)
 JC = os.path.join(ROOT, 'host', 'testdata', 'javacard')
-JC_TOOLS = os.path.join(ROOT, 'rjcvm', 'tools')
+JC_TOOLS = os.path.join(ROOT, 'freeEUICC', 'rjcvm', 'tools')
 TEMPLATE = os.path.join(ROOT, 'host', 'testdata', 'TS48v5_SAIP2.3_NoBERTLV.der')
 
 # API packages: the versions the load files declare (Java Card 2.2.2, TS 102 241 9.2.0)

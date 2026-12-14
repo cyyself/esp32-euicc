@@ -150,7 +150,7 @@ fn pcapng_header() -> Vec<u8> {
         Source::Usb,
         Source::Ble,
         Source::Console,
-        #[cfg(esp_idf_euicc_iso7816_relay)]
+        #[cfg(esp_idf_euicc_vpcd_client)]
         Source::Relay,
     ];
     for source in sources {
@@ -159,7 +159,7 @@ fn pcapng_header() -> Vec<u8> {
             Source::Usb => "usb-host",
             Source::Ble => "ble-app",
             Source::Console => "console",
-            #[cfg(esp_idf_euicc_iso7816_relay)]
+            #[cfg(esp_idf_euicc_vpcd_client)]
             Source::Relay => "relay",
         };
         for (ip, name) in [(terminal_ip(source), terminal), (card_ip(source), "card")] {
@@ -284,8 +284,8 @@ fn manager() {
     let mut retry_at = std::time::Instant::now();
     loop {
         std::thread::sleep(POLL);
-        #[cfg(esp_idf_euicc_iso7816_relay)]
-        crate::iso7816_relay::poll(joined.is_some() && wifi.is_connected().unwrap_or(false));
+        #[cfg(esp_idf_euicc_vpcd_client)]
+        crate::vpcd_client::poll(joined.is_some() && wifi.is_connected().unwrap_or(false));
         if SCAN_ASKED.swap(false, Ordering::AcqRel) {
             let found = scan_now(&mut wifi);
             *lock(&SCAN_RESULT) = Some(found);
@@ -652,8 +652,8 @@ fn forget_driver_copy() -> Result<(), esp_idf_svc::sys::EspError> {
 /// The factory reset: Wi-Fi off, the UDP address, the allowlist and the network
 /// forgotten (the trace deletes the settings, see `trace::factory_reset`).
 pub(crate) fn factory_reset() {
-    #[cfg(esp_idf_euicc_iso7816_relay)]
-    crate::iso7816_relay::factory_reset();
+    #[cfg(esp_idf_euicc_vpcd_client)]
+    crate::vpcd_client::factory_reset();
     ON.store(false, Ordering::Release);
     *lock(&UDP) = None;
     *lock(&ALLOW) = None;

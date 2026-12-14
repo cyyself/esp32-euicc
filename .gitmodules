@@ -1,4 +1,4 @@
-[submodule "rjcvm"]
-	path = rjcvm
-	url = https://github.com/cyyself/rjcvm.git
-	branch = main
+[submodule "freeEUICC"]
+	path = freeEUICC
+	url = https://github.com/cyyself/freeEUICC.git
+	branch = master

@@ -12,7 +12,7 @@ con  =>
 con prov => 
 con ble	 => 
 con eid  => 
-con aram x => 
+con aram x => ARA-M rules: 'x' ('*' = all apps, 'community' = the LPA apps' keys: EasyEUICC, NekokoLPA, ESTKme, eSIM.me)\n
 con stk   => ERR usage: stk [on|off]\n
 con stk x => ERR usage: stk [on|off]\n
 con stk => menu on\nitems "Switch profile" "Bluetooth"\ndummy presented (no profile enabled)\ndummy-iccid 8999954970753039994\ndummy-imsi 001019197852989\nOK\n

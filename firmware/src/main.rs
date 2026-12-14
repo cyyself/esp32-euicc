@@ -27,11 +27,11 @@ mod console;
 #[allow(unsafe_code)]
 mod idf;
 mod iso7816;
-#[cfg(esp_idf_euicc_iso7816_relay)]
-mod iso7816_relay;
+#[cfg(esp_idf_euicc_vpcd_client)]
+mod vpcd_client;
 mod platform;
-#[cfg(esp_idf_euicc_iso7816_relay)]
-mod relay_server;
+#[cfg(esp_idf_euicc_vpcd_client)]
+mod vpcd_server;
 mod trace;
 // the CCID reader needs USB OTG (ESP32-S3): without it, only what the card task
 // knows of the reader
@@ -88,20 +88,24 @@ fn card_config() -> euicc::Config {
     if config::STK_DEBUG_MENU {
         stk_menu = stk_menu | StkMenu::DEBUG; // (the option needs the menu)
     }
+    let defaults = euicc::Config::default();
     let mut cfg = euicc::Config {
+        card: euicc::CardConfig {
+            uicc_char: config::UICC_CHAR,
+            default_dp_address: config::DEFAULT_SMDP.into(),
+            root_ds_address: config::ROOT_SMDS.into(),
+            pin_counter_first: config::PIN_COUNTER_FIRST,
+            ..defaults.card.clone()
+        },
         ta1: config::TA1,
         t1: config::T1,
         class_indicator: config::CLASS_INDICATOR,
-        uicc_char: config::UICC_CHAR,
-        default_dp_address: config::DEFAULT_SMDP.into(),
-        root_ds_address: config::ROOT_SMDS.into(),
         aram_hashes: config::ARAM_HASHES.into(),
         ble_default_protocol: config::BLE_DEFAULT_PROTOCOL,
         dummy_profile: config::DUMMY_PROFILE,
-        pin_counter_first: config::PIN_COUNTER_FIRST,
         stk_menu,
         ble_address_suffix: ble_address_suffix(),
-        ..euicc::Config::default()
+        ..defaults
     };
     if config::BLE {
         // transmit power: the controller's levels; the default rounded down to a level
@@ -169,10 +173,10 @@ fn main() {
     if let Err(e) = trace::start() {
         log::warn!(target: "main", "trace: {e}");
     }
-    #[cfg(esp_idf_euicc_iso7816_relay)]
+    #[cfg(esp_idf_euicc_vpcd_client)]
     {
-        iso7816_relay::start(); // (before the Wi-Fi manager, which connects it)
-        relay_server::start();
+        vpcd_client::start(); // (before the Wi-Fi manager, which connects it)
+        vpcd_server::start();
     }
     if let Err(e) = console::start() {
         log::error!(target: "main", "console failed to start ({})", e.code());

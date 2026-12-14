@@ -15,8 +15,8 @@ python3 host/tests/stk_test.py host/euicc_shell.py host/testdata
 python3 host/tests/provisioning_test.py host/euicc_shell.py host/testdata
 python3 host/tests/lowmem_test.py host/euicc_shell.py host/testdata
 python3 host/tests/fuzz_apdu.py host/euicc_shell.py host/testdata
-python3 host/tests/iso7816_relay_test.py            # tools/iso7816_relay.py, with a fake card and the core
-# with the Java Card runtime (rjcvm/): its differential test against a commercial card's answers
+python3 host/tests/vpcd_server_test.py            # tools/vpcd_server.py, with a fake card and the core
+# with the Java Card runtime (freeEUICC/rjcvm/): its differential test against a commercial card's answers
 tools/jc_diff.py run --sim -o sim.json && tools/jc_diff.py diff host/testdata/javacard/jcdiff_commercial.json sim.json
 ```
 
@@ -333,14 +333,15 @@ port: the S3's USB-UART port, the C6's own USB port. The console log goes to
 ## Regenerating generated sources
 
 ```sh
-python3 -I tools/gen_certs.py                                         # crates/euicc/src/rsp/sgp26_certs.rs, from certs/sgp26-v3.0
-python3 -I tools/gen_saip_templates.py --pysim /path/to/pysim           # crates/euicc/src/saip/templates.rs
-python3 -I rjcvm/tools/gen_api_tables.py --etsi <ts_102241 attachment>/102241_Annex_B_Export_Files \
+python3 -I tools/gen_dummy_profile.py --pysim /path/to/pysim > crates/euicc/src/board/dummy_upp.rs
+# freeEUICC's (in freeEUICC/): the SGP.26 certificates, the SAIP templates, rjcvm's API tables
+python3 -I freeEUICC/tools/gen_certs.py                               # crates/freeeuicc/src/rsp/sgp26_certs.rs
+python3 -I freeEUICC/tools/gen_saip_templates.py --pysim /path/to/pysim # crates/freeeuicc/src/saip/templates.rs
+python3 -I freeEUICC/rjcvm/tools/gen_api_tables.py --etsi <ts_102241 attachment>/102241_Annex_B_Export_Files \
     --3gpp <ts_31130 attachment>/31130_Annex_B_Export_Files         # rjcvm/src/jc/api_tables.rs (the Java Card runtime)
-python3 -I tools/gen_dummy_profile.py --pysim /path/to/pysim > crates/euicc/src/rsp/dummy_profile.rs
 ```
 
-`gen_api_tables.py` takes the Java Card part of the tables from `rjcvm/api/` (the API
+`gen_api_tables.py` takes the Java Card part of the tables from rjcvm's `api/` (the API
 surface written from the 3.0.5 javadoc, its tokens observed from converter output for
 probe applets with `rjcvm/tools/api_probe.py`) and reads no export file of the Java Card
 SDK; the UICC part comes from the ETSI / 3GPP export files (rjcvm/docs/development.md).

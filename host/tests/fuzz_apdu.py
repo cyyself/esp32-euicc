@@ -4,7 +4,7 @@
   python3 host/tests/fuzz_apdu.py host/euicc_shell.py host/testdata [--seed N] [--count N]
 
 A TS.48 profile with the EventToolkit applet (without the Java Card runtime,
-the rjcvm/ submodule: without it) is downloaded and enabled first;
+freeEUICC's rjcvm/ submodule: without it) is downloaded and enabled first;
 then random commands (file system, PINs, AUTHENTICATE, BER-TLV, toolkit,
 ENVELOPEs, ES10 over STORE DATA, OTA SMS-PP, channels, card resets) go to the
 card.  A crash of the card process stops the run;
@@ -368,7 +368,7 @@ def main():
         lf = e2e.jc_applet('EventToolkit.ijc')
         upp_app = e2e.with_applet(upp, lf, e2e.EV_PKG, e2e.EV_AID, e2e.EV_AID, toolkit=params)
     else:
-        print('no Java Card runtime (the rjcvm/ submodule): no applets, no JCVM fuzzing')
+        print("no Java Card runtime (freeEUICC's rjcvm/ submodule): no applets, no JCVM fuzzing")
     (rt, rv), _ = e2e.download(card, dp, upp_app)
     assert rt == 0xA0, rv.hex()
     card.open_isdr()

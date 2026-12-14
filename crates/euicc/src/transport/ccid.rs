@@ -3,7 +3,7 @@
 //! inserted.  Transport independent (USB bulk endpoints on the ESP32-S3,
 //! GemPC-Twin serial framing in the host tests).
 //!
-//! APDUs go to the USB host interface of the core ([`Interface::Usb`] through
+//! APDUs go to the USB host interface of the core ([`crate::transport::USB`] through
 //! [`CardPort`]), so the reader can be used while a phone uses the card
 //! through its SIM contacts.
 
@@ -12,7 +12,7 @@ use alloc::vec::Vec;
 use crate::apdu::{Ins, Sw};
 use crate::logd;
 use crate::transport::t0::{self, PPS0_PPS1, PPSS, PPS_LEN, SW1_BYTES_AVAILABLE, SW1_WRONG_LE};
-use crate::transport::{CardPort, Interface};
+use crate::transport::CardPort;
 
 /// The length of a message header (CCID 6.1, 6.2).
 pub const HEADER_LEN: usize = 10;
@@ -260,13 +260,13 @@ fn exchange_short_apdu<C: CardPort + ?Sized>(card: &mut C, capdu: &[u8], room: u
             return Some(Sw::WRONG_LENGTH.to_bytes().to_vec());
         }
     }
-    let mut response = card.transceive(Interface::Usb, capdu, cap)?;
+    let mut response = card.transceive(crate::transport::USB, capdu, cap)?;
     // case 2, and case 1 (4 bytes, sent as P3 = 0) of a command that has data to
     // return: re-issued with the length the card asks for, which delivers the
     // kept answer (the command is not executed twice)
     if let (&[SW1_WRONG_LE, le], &[cla, ins, p1, p2, ..]) = (&response[..], capdu) {
         if capdu.len() <= t0::Header::LEN {
-            response = card.transceive(Interface::Usb, &[cla, ins, p1, p2, le], cap)?;
+            response = card.transceive(crate::transport::USB, &[cla, ins, p1, p2, le], cap)?;
         }
     }
     let class = capdu.first().map_or(0, |&cla| t0::channel_class(cla));
@@ -277,7 +277,7 @@ fn exchange_short_apdu<C: CardPort + ?Sized>(card: &mut C, capdu: &[u8], room: u
             break; // leave the 61xx to the host
         }
         let get_response = [class, Ins::GET_RESPONSE.0, 0x00, 0x00, le];
-        let more = card.transceive(Interface::Usb, &get_response, cap - kept)?;
+        let more = card.transceive(crate::transport::USB, &get_response, cap - kept)?;
         response.truncate(kept);
         response.extend_from_slice(&more);
         if more.len() <= 2 {
@@ -352,7 +352,7 @@ impl Ccid {
                 if !matches!(m.parameter, POWER_SELECT_AUTOMATIC | POWER_SELECT_3V) {
                     return Some(self.failed(Reply::DataBlock, &m, SlotError::BadParameter));
                 }
-                card.reset_interface(Interface::Usb);
+                card.reset_interface(crate::transport::USB);
                 self.icc = IccStatus::Active;
                 let mut atr = card.atr();
                 atr.truncate(room);
@@ -361,7 +361,7 @@ impl Ccid {
             }
             Command::IccPowerOff => {
                 self.icc = IccStatus::Inactive;
-                card.reset_interface(Interface::Usb);
+                card.reset_interface(crate::transport::USB);
                 self.slot_status(&m)
             }
             Command::GetSlotStatus | Command::Abort => self.slot_status(&m),
@@ -393,7 +393,7 @@ impl Ccid {
                 }
                 let response = match self.level {
                     Level::ShortApdu => exchange_short_apdu(card, d, room),
-                    Level::Tpdu => card.transceive(Interface::Usb, d, room),
+                    Level::Tpdu => card.transceive(crate::transport::USB, d, room),
                 };
                 match response {
                     Some(response) => self.reply(Reply::DataBlock, &m, Outcome::Done, 0, &response),
@@ -512,6 +512,7 @@ mod tests {
     use super::*;
     use crate::transport::t0::tests::{unhex, FakeCard, ATR};
     use crate::transport::t0::T0Card;
+    use crate::transport::Interface;
     use alloc::vec;
 
     /// The host interfaces of a fake card: T=0 reader semantics on its own iface.
@@ -525,13 +526,13 @@ mod tests {
         fn transceive(&mut self, iface: Interface, capdu: &[u8], max: usize) -> Option<Vec<u8>> {
             self.log.push((iface, capdu.to_vec()));
             let prev = core::mem::replace(&mut self.card.iface, iface);
-            let r = t0::transceive(&mut self.card, capdu, max);
+            let r = freeeuicc::transport::apdu::transceive(&mut self.card, capdu, max);
             self.card.iface = prev;
             r.map(|r| r.to_bytes())
         }
         fn reset_interface(&mut self, iface: Interface) {
             self.resets.push(iface);
-            self.card.t0_state().clear(iface);
+            self.card.state.clear(iface);
         }
         fn atr(&mut self) -> Vec<u8> {
             self.card.atr()
@@ -595,7 +596,7 @@ mod tests {
         let r = run(&mut c, &mut p, 0x62, &[], 2);
         assert_eq!(r.len(), 10 + ATR.len());
         assert!(r[0] == 0x80 && r[6] == 2 && r[7] == 0 && r[10..] == ATR);
-        assert_eq!(p.resets, [Interface::Usb]);
+        assert_eq!(p.resets, [crate::transport::USB]);
         let r = run(&mut c, &mut p, 0x65, &[], 3);
         assert!(r.len() == 10 && r[0] == 0x81 && r[7] == 0);
         let r = run(&mut c, &mut p, 0x6C, &[], 4);
@@ -616,7 +617,7 @@ mod tests {
         assert_eq!(r[10..], [0x67, 0x00]);
         let r = run(&mut c, &mut p, 0x6F, &hex::decode("0070800100").unwrap(), 9);
         assert!(r.len() == 12 && r[10] == 0x90);
-        assert!(p.log.iter().all(|(i, _)| *i == Interface::Usb));
+        assert!(p.log.iter().all(|(i, _)| *i == crate::transport::USB));
         // power off: XfrBlock fails again
         run(&mut c, &mut p, 0x63, &[], 10);
         let r = run(&mut c, &mut p, 0x6F, &hex::decode("00A4000C023F00").unwrap(), 11);

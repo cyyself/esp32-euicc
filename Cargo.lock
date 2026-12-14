@@ -272,20 +272,12 @@ name = "euicc"
 version = "0.1.0"
 dependencies = [
  "aes",
- "bp256",
  "ccm",
- "cmac",
  "des",
- "ecdsa",
- "elliptic-curve",
+ "freeeuicc",
  "hex",
  "hmac",
- "keccak",
- "p256",
- "rjcvm",
- "sha1",
  "sha2",
- "x25519-dalek",
 ]
 
 [[package]]
@@ -310,6 +302,26 @@ name = "fiat-crypto"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "64cd1e32ddd350061ae6edb1b082d7c54915b5c672c389143b9a63403a109f24"
+
+[[package]]
+name = "freeeuicc"
+version = "0.1.0"
+dependencies = [
+ "aes",
+ "bp256",
+ "cmac",
+ "des",
+ "ecdsa",
+ "elliptic-curve",
+ "hex",
+ "hmac",
+ "keccak",
+ "p256",
+ "rjcvm",
+ "sha1",
+ "sha2",
+ "x25519-dalek",
+]
 
 [[package]]
 name = "group"

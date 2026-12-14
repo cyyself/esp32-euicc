@@ -216,7 +216,9 @@ manage it in place:
   eSIM.me: see ARA-M in [features.md](features.md)).
   Another app needs its exact signing-certificate hash: `aram *,community,<sha1>`
   on the console, or `CONFIG_EUICC_ARAM_HASHES`. NekokoLPA2 shows its hashes
-  under "About ARA-M".
+  under "About ARA-M". `aram off` turns the ARA-M off (stored; `aram on`, or a
+  factory reset, turns it on): a profile's own ARA-M applet, if it has one,
+  then answers its AID.
 * Or manage it over USB/BLE while it sits in the phone (above).
 
 When a profile is enabled with `refreshFlag=true` (or from USB/BLE while a phone
@@ -247,6 +249,8 @@ ESP32 eUICC
                        most 4) or off (at least one stays); a protocol without
                        a password is turned on with a warning
   Debug                only with CONFIG_EUICC_STK_DEBUG_MENU (trace.md)
+    Version            the build: the commits of esp32-euicc, freeEUICC and rjcvm
+                       ("-dirty": built with changes), as the console's `version`
     Card speed: 12.9 kbit/s, T=0  the SIM contacts' bit rate and protocol (T=0 or
                        T=1); chosen: F and D, the phone's clock, and the fastest the
                        card offers (TA1)
@@ -258,14 +262,14 @@ ESP32 eUICC
                        ("192.168.1.0/24,10.0.0.5"); nothing: any
       UDP trace: off   GET INPUT: the PC's IPv4 address, "<ip>[:<port>]"; nothing: off
       Turn all traces off
-      Relay: off       (builds with CONFIG_EUICC_ISO7816_RELAY) the phone uses the card of
-                       a computer: a card in its reader, or the core
-        Show relay status  on/off, the computer's address, the connection
-        Turn relay on / off  without an address: GET INPUT of it
+      vpcd client: off  (builds with CONFIG_EUICC_VPCD_CLIENT) the phone uses the card
+                       of a computer: a card in its reader, or the core
+        Show vpcd client status  on/off, the computer's address, the connection
+        Turn vpcd client on / off  without an address: GET INPUT of it
         Address: none  GET INPUT: the computer's IPv4 address, "<ip>[:<port>]", and
                        the relay on; nothing: none, and off
         Lend this card: off  GET INPUT: the boards that may use this card (addresses,
-                       networks; "relay serve"); nothing: none
+                       networks; "vpcd serve"); nothing: none
     Wi-Fi              (Wi-Fi builds) title "Wi-Fi: on" or "Wi-Fi: off"
       Show Wi-Fi status  on/off, the network, the board's address and MAC, the access
                        point's MAC (BSSID) and signal strength
@@ -321,8 +325,10 @@ ESP32 eUICC
 * **Turning it off:** `stk off` on the console (`euicc_prov.py -p <port> stk
   off`), and `stk on` turns it back on. The setting is stored, and
   `factory-reset` turns the menu on again. A phone that is showing the menu
-  gets an update at its next poll: SET UP MENU with an empty item removes the
-  menu (TS 102 223 6.6.7). To leave the menu out of the build, use
+  gets an update at its next poll: the menu of the enabled profile's toolkit
+  applets, the card's standard one (with none, SET UP MENU with an empty item
+  removes the menu, TS 102 223 6.6.7). With `stk off` and `aram off` the board is a
+  standard eUICC: no menu, no dummy profile and no ARA-M of its own. To leave the menu out of the build, use
   `CONFIG_EUICC_STK_MENU`. Without BLE
   management, only "Switch profile" is offered.
 * **Profiles with their own SIM Toolkit applets** (`uicc.toolkit`, with the Java
@@ -357,15 +363,15 @@ Quick Transfer" (Apple, Google) additionally uses operator entitlement servers
 
 ## Java Card applets
 
-The Java Card runtime is [rjcvm](../rjcvm/README.md): a
+The Java Card runtime is [rjcvm](../freeEUICC/rjcvm/README.md): a
 host-independent Java Card 3.0.x runtime (VM, API natives, GlobalPlatform card
 content management, the ETSI / 3GPP UICC toolkit, file access and SUCI APIs),
 kept in its own repository (<https://github.com/cyyself/rjcvm>) and mounted as
-the git submodule `rjcvm/`. The builds use it when it is checked out (`git
-submodule update --init rjcvm`); without it, or with
-`EUICC_NO_JAVACARD=1` in the environment, the card has no applets. The card
-implements the runtime's `Host` trait (`crates/euicc/src/javacard/mod.rs`, through the
-`crates/rjcvm` crate); the details, the applets in profiles, RAM over OTA
+freeEUICC's git submodule `rjcvm/`. The builds use it when it is checked out (`git
+submodule update --init --recursive`); without it, or with
+`FREEEUICC_NO_JAVACARD=1` in the environment, the card has no applets. The card
+implements the runtime's `Host` trait (`freeEUICC/crates/freeeuicc/src/javacard/mod.rs`, through the
+`freeEUICC/crates/rjcvm` crate); the details, the applets in profiles, RAM over OTA
 and the tests are in [docs/javacard.md](javacard.md).
 
 [lpac]: https://github.com/estkme-group/lpac
