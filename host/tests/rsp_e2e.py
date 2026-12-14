@@ -3266,6 +3266,8 @@ def main():
         # other ES10 functions
         r = card.es10(tlv(0xBF22, b''))
         assert parse(r)[0] == 0xBF22
+        # the build's default SM-DP+ (CONFIG_EUICC_DEFAULT_SMDP; none if it is empty)
+        default_dp = find(parse(card.es10(tlv(0xBF3C, b'')))[1], 0x80)[0]
         assert es10_result(card, tlv(0xBF3F, tlv(0x80, b'smdp.example.com'))) == b'\x00'
         r = card.es10(tlv(0xBF3C, b''))
         assert find(parse(r)[1], 0x80)[0] == b'smdp.example.com'
@@ -3275,7 +3277,7 @@ def main():
         assert find(parse(r)[1], 0x5A)[0] == dp.eid
         assert es10_result(card, tlv(0xBF34, tlv(0x82, b'\x05\xE0'))) == b'\x00'
         r = card.es10(tlv(0xBF3C, b''))
-        assert find(parse(r)[1], 0x80)[0] is None
+        assert find(parse(r)[1], 0x80)[0] == default_dp, 'the memory reset restores the default SM-DP+'
         print('ok: EUICCInfo2, addresses, RAT, EID, memory reset')
         if isinstance(card, QemuCard):
             trace_tests(card)
