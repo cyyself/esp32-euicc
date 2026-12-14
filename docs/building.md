@@ -124,7 +124,7 @@ in `~/.esp32-euicc/boards/<EID>.json`.
   board to the large-app layout once with `tools/flash_euicc.py --keep-data`.
   The stored data keeps its format, also from the C firmware (branch `legacy-c`):
   the identity, profiles, applets, BLE and menu settings stay (the toolkit
-  registry and applet access domains excepted, see [features.md](features.md#not-implemented)).
+  registry and applet access domains excepted, see [freeEUICC's features](../freeEUICC/docs/features.md#not-implemented)).
 * **SM-DP+:** any SGP.26 test SM-DP+ (osmo-smdpp with its default certificates,
   freersp). A board flashed with `--pki DIR` needs one that trusts that PKI: for
   osmo-smdpp, copy `DIR/certs` to `pysim/smdpp-data/<name>` and start it with

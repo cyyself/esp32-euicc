@@ -56,74 +56,47 @@ tools/                 generators, lpac bridge, provisioning (euicc_prov.py, fla
                        serial_pipe.py (a board's console on stdin/stdout, standard library
                        only), trace_pcap.py (the console's APDU trace as a pcapng stream)
 docs/                  features, hardware (wiring, voltage levels), building, provisioning, usage,
-                       testing, trace, javacard, javacard-diff, development (this file)
+                       testing, trace, javacard, development (this file); the card's own
+                       (features, Java Card, conventions): freeEUICC/docs/
 host/testdata/javacard Java Card test applets (sources, CAP, load files), the SAIP samples
 third_party/           the license of the code ported from NekokoLPA2 (THIRD_PARTY.md)
 ```
 
 ## Code conventions
 
-* **Modules by function**, grouped in folders (`uicc/`, `es10/`, `rsp/`,
-  `saip/`, `ble/`, `transport/`, `card/`, `javacard/`). Names say what a thing
-  is; a rename does not change behaviour, stored formats or log messages.
-* **Types own their behaviour**: a component is a type with methods (its state
-  in fields, constructed with `Default` / `new`), composed by
-  [`Euicc`](../freeEUICC/crates/freeeuicc/src/lib.rs); a family of interchangeable parts (BLE
-  protocols, transports) is a trait. Pure helpers stay free functions. Borrow
-  conflicts are resolved by structure (split borrows, small copies), not with
-  `unsafe` aliasing.
-* **Errors are types**: `Result<T, E>` with an error enum, `Option<T>` for
-  "none"; no integer status codes, `-1` / `-2` results or index sentinels.
-  Command handlers return a `CmdResult` (`Result<Response, Sw>`: the
-  response data with a success or warning status word, or the error status
-  word; `Sw` is a newtype with named constants); results are returned, not
-  written to out-parameters.
-* **Visibility as small as possible**: private by default, `pub(crate)` for
-  what other modules use, `pub` only for the API that `firmware/` and
-  `crates/euicc-host` call. Dead code is deleted, not silenced.
-* **Identifiers are newtypes**: `NodeId`, `SlotId`, `AppletId`, `Interface`,
-  `ChannelId` instead of bare integers.
-* **No magic numbers**: instruction codes, P1/P2 values, tags, file types,
-  events, opcodes and limits are named constants or enums. Literal bytes stay
-  only in test vectors and generated tables.
-* **Platform**: storage, random numbers, time, identity and logging through
-  `crate::platform` (`plat()`, `storage_get`, `loge!`/`logw!`/`logi!`/`logd!`).
-* **Buffers**: slices and `Vec<u8>` instead of pointer + length; `tlv::TlvBuilder`
-  for DER output (its capacity keeps the response size limits).
-* **No panics on input**: every index into data from outside (APDUs, profile
-  packages, stored images, load files, bytecode) is checked (`get`, explicit
-  bounds); arithmetic on such values uses checked / wrapping operations.
-  `unsafe` only where an FFI or a measured performance need requires it, with
-  a `SAFETY:` comment; in the firmware only in `src/idf/`, whose wrappers keep
-  the conditions of the C calls (handles made by the call that creates the
-  object, buffers owned by a transfer until it ends).
-* **Stored data stays compatible**: the keys and layouts (`st`, `p<slot>...`,
-  `nt`, `jcs`, `jtk`, `jac`, `crl*`, `BLC2`, identity, ...) are those the C
-  firmware wrote (branch `legacy-c`), so a board keeps its profiles across
-  firmware updates. Structs stored as raw bytes are encoded and decoded field
-  by field in their C order (`layout::Reader` / `Writer`, padding included,
-  little-endian); each such format has a unit test with a byte image.
-* **Memory**: fixed capacity limits (`EUICC_*` sizes as `const`s); no stack
-  arrays above 2 KB (the card task stack is 32 KB); large buffers are allocated
-  when needed and freed after.
-* **Recorded vectors**: tests replaying the vectors recorded from the C
-  implementation ([crates/euicc/testdata](../crates/euicc/testdata/README.md))
-  run under `let _c = crate::CCompat::on();`, so `crate::c_compat()` (false
-  otherwise, and in every build) keeps the recorded behaviour where this core
-  corrected it; each such place names the rule, and the corrected behaviour has
-  its own unit test.
-* **Tests**: `#[cfg(test)]` unit tests per module (vectors from the specs and
-  the recorded ones), `cargo +stable test -p euicc`; the Python suites
-  (`host/tests/*.py`) run against `crates/euicc-host`.
-* **Generated tables** (`saip/templates.rs`, `rsp/dummy_profile.rs`,
-  `rsp/sgp26_certs.rs`, rjcvm's `api_tables.rs`) are not edited by hand: their
-  generators are in `tools/` ([testing.md](testing.md#regenerating-generated-sources)).
+The code follows freeEUICC's conventions
+([freeEUICC/docs/development.md](../freeEUICC/docs/development.md#code-conventions):
+modules by function, types that own their behaviour, errors as types, small
+visibility, newtypes, no magic numbers, no panics on input, compatible stored
+data). Here also:
+
+* **The card stays freeEUICC's**: what the board adds (its menu, ARA-M, the
+  dummy profile, BLE, the console, the transports) is in `crates/euicc`, on
+  freeEUICC's extension points; a change of the card's standard behaviour goes
+  to freeEUICC.
+* **`unsafe`** in the firmware only in `src/idf/` (`#![deny(unsafe_code)]`
+  elsewhere), whose wrappers keep the conditions of the C calls (handles made
+  by the call that creates the object, buffers owned by a transfer until it
+  ends).
+* **Stored data stays compatible**: the board's own NVS keys and layouts
+  (`ble` with its `BLC2` record, `stk`, `aram`, the trace's and Wi-Fi's
+  settings, ...) are those the C firmware (branch `legacy-c`) wrote, as the
+  card's are; newer ones (`aram_on`, `stk_profile`, `relay*`) sit beside them.
+* **Memory**: no stack arrays above 2 KB (the card task stack is 32 KB); the
+  ESP32-C6 has no PSRAM ([building.md](building.md#memory-psram-is-optional)).
+* **Recorded vectors**: the board's vectors recorded from the C implementation
+  ([crates/euicc/testdata](../crates/euicc/testdata/README.md)) replay on
+  freeEUICC's runner (`freeeuicc::vectors`, under `CCompat::on()`).
+* **Tests**: `cargo +stable test -p euicc` (and freeEUICC's `cargo test` in
+  `freeEUICC/`); the Python suites (`host/tests/*.py`) run against
+  `crates/euicc-host` ([testing.md](testing.md)).
+* **Generated tables**: `crates/euicc/src/board/dummy_upp.rs` (the card's:
+  freeEUICC's) are not edited by hand
+  ([testing.md](testing.md#regenerating-generated-sources)).
 * **Formatting**: rustfmt with the repository's `rustfmt.toml` (120 columns,
   `use_small_heuristics = "Max"`, stable options only). `cargo +stable fmt` at the
   root formats the crates, `cargo fmt` in a chip folder (`firmware/esp32s3`) the
-  shared firmware sources; `--check` before a commit. The generated tables and the
-  rjcvm submodule's sources (included by `freeEUICC/crates/rjcvm`) carry `#[rustfmt::skip]`
-  on their `mod` and stay as their generator or repository writes them.
+  shared firmware sources; `--check` before a commit.
 
 ## Firmware stacks
 

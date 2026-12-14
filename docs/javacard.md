@@ -1,77 +1,38 @@
 # Java Card in esp32-euicc
 
-The Java Card runtime is [rjcvm](../freeEUICC/rjcvm/README.md), a
-host-independent Java Card 3.0.x runtime kept in its own repository and mounted
-as freeEUICC's git submodule `rjcvm/` (<https://github.com/cyyself/rjcvm>). esp32-euicc
-builds with it when the submodule is checked out (`git submodule update --init
---recursive`); without it the card works the same,
-without applets.
+The Java Card runtime, [rjcvm](../freeEUICC/rjcvm/README.md), is part of the
+card, freeEUICC (its `rjcvm/` submodule: `git submodule update --init
+--recursive`); how the card embeds it, applets in profiles and RAM over OTA:
+[freeEUICC's javacard.md](../freeEUICC/docs/javacard.md), and the runtime
+against a commercial SGP.26 test eUICC:
+[javacard-diff.md](../freeEUICC/docs/javacard-diff.md). Without the submodule,
+or with `FREEEUICC_NO_JAVACARD=1` in the environment, the card works the same,
+without applets. Toolkit applets' menu entries are in the board's SIM Toolkit
+menu ([usage.md](usage.md#the-sim-toolkit-menu)), and with the menu off in the
+card's standard one.
 
-## How the card embeds it
+## Tools
 
-* `freeEUICC/crates/rjcvm` is the runtime as a crate of this workspace: its build
-  script finds `rjcvm/src/jc/mod.rs` and compiles it (`cfg(javacard)`);
-  without the submodule, or with `FREEEUICC_NO_JAVACARD=1` in the environment, the
-  crate is empty. (A path dependency on the submodule's own `Cargo.toml` would
-  not build without the submodule.)
-* `freeEUICC/crates/freeeuicc/src/javacard/mod.rs` is the card's side:
-  * the `jc_*` / `ram_*` hooks the rest of the core calls. With the runtime,
-    a hook takes the runtime's state out of the card, runs it with the card
-    as its host and puts it back, then acts on the toolkit's menu / event
-    changes it reported. Without the runtime, and for a hook called from
-    inside the runtime, the answers are those of a card without applets: no
-    applet is found or selected, the toolkit has no menu entries, events,
-    timers or TARs, SUCI is the USIM's own, an optional application PE of a
-    profile is skipped (a `mandated` one fails the installation), and the
-    commands of a RAM script answer `6D00`;
-  * `impl rjcvm::Host for Euicc`: storage (NVS), randomness, the presented
-    file system (FileView commands run on the RFM channel with the applet's
-    access domain), the CAT session and the SIM Toolkit menu.
-* The host tests ask the library (`euicc_has_javacard()`, the shell's
-  `JAVACARD`) and skip what needs applets.
-
-## Applets in profiles
-
-A SAIP `application` PE carries the load file (CAP components in load order,
-`rjcvm/tools/cap2ijc.py`) and the instances, as on a commercial eUICC. The card
-installs them (`jc_install_profile_app` in `freeEUICC/crates/freeeuicc/src/javacard/mod.rs`) through the
-runtime's card content management: the load file, then each instance with its
-C9 and EA (UICC toolkit / access) parameters, as INSTALL [for install] does.
-`host/tests/rsp_e2e.py` shows how to put one into a profile package
-(`with_applet()`, with `toolkit=` / `access=` for the UICC Toolkit and UICC
-Access Application specific parameters). Once the profile is enabled,
-`SELECT` the instance AID (on any logical channel) and send it APDUs. Toolkit
-applets' menu entries appear in the card's SIM Toolkit menu
-([usage.md](usage.md#the-sim-toolkit-menu)).
-
-## Applets over the air
-
-The TS.48 template's security domain
-has the published test key sets for SMS-PP RFM and RAM (000102…0F), and
-`make_profile.py` keeps them unless you give `--ota-key <32 hex digits>`: with
-the test keys, anyone who can send the card an SMS-PP can read and write its
-files and install applets. With your key, `tools/ota_ram.py` manages the
-profile's applets from a PC, as an OTA server would. It sends SMS-PP data
-download ENVELOPEs over the board's USB reader (or `--shell` for the
-simulator):
+* `host/tests/rsp_e2e.py` puts an applet into a profile package (`with_applet()`,
+  with `toolkit=` / `access=` for the UICC Toolkit and UICC Access Application
+  specific parameters); `make_profile.py` keeps the TS.48 template's published
+  OTA keys unless you give `--ota-key <32 hex digits>`.
+* `tools/ota_ram.py` manages a profile's applets from a PC with RAM over OTA,
+  as an OTA server would, over the board's USB reader (or `--shell` for the
+  simulator): [freeEUICC's javacard.md](../freeEUICC/docs/javacard.md#applets-over-the-air).
+* `tools/jc_diff.py` runs the differential battery against a commercial card
+  ([javacard-diff.md](../freeEUICC/docs/javacard-diff.md)):
 
 ```sh
-tools/ota_ram.py --pcsc --kic <key> --kid <key> load MyApplet.cap --pkg <package AID> \
-    --instance <instance AID> [--toolkit <UICC toolkit parameters>] [--access <access domain>]
-tools/ota_ram.py --pcsc --kic <key> --kid <key> list        # GET STATUS
-tools/ota_ram.py --pcsc --kic <key> --kid <key> delete <package AID> --related
+tools/jc_diff.py run --sim -o sim.json && tools/jc_diff.py diff host/testdata/javacard/jcdiff_commercial.json sim.json
 ```
 
 ## Tests
 
-With the runtime built in:
+The card's own tests (`cargo test` in `freeEUICC/`) include the runtime's. The
+host suites here ask the library (`euicc_has_javacard()`, the shell's
+`JAVACARD`) and skip what needs applets; with the runtime built in:
 
-* the core's tests (`cargo +stable test -p euicc`) include the runtime's tests
-  with this card as the host (`freeEUICC/crates/freeeuicc/src/javacard/tests`: the VM, the
-  toolkit natives and scenarios, FileView, the `jc_diff` battery, the vectors
-  of `freeEUICC/crates/freeeuicc/testdata/jc` and `jctk`) and the card-level vectors that need
-  applets (`freeEUICC/crates/freeeuicc/testdata/uicc/applet.txt`, `ota/ram.txt`,
-  `ota/toolkit.txt`);
 * `fuzz` (`host/tests/fuzz_apdu.py`): the profile with a toolkit applet,
   toolkit sessions, and applet load files with changed bytes (installed when
   the load checks pass, then run: select, `process()` commands, toolkit
@@ -114,10 +75,3 @@ With the runtime built in:
     own calculation after deregistration.
   * USIM toolkit SMS-PP (UsatTest): a secured SMS to the applet's TAR (MSL, the
     PoR with the applet's response), and an unformatted SMS.
-
-`tools/jc_diff.py` compares the runtime with a commercial eUICC
-(`docs/javacard-diff.md`):
-
-```sh
-tools/jc_diff.py run --sim -o sim.json && tools/jc_diff.py diff host/testdata/javacard/jcdiff_commercial.json sim.json
-```

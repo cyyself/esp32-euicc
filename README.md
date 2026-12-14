@@ -43,8 +43,9 @@ brainpoolP256r1), or an identity you provision.
   profile, BLE and its transports to; `stk off` and `aram off` on the console
   leave the standard card.
 
-The full list, what is not implemented, security notes and the specifications
-used: [docs/features.md](docs/features.md).
+The full list, security notes and the specifications used: the board's in
+[docs/features.md](docs/features.md), the card's in
+[freeEUICC's](freeEUICC/docs/features.md) (and what it does not implement).
 
 ## Quick start
 
@@ -91,15 +92,16 @@ password.
 
 | | |
 |---|---|
-| [features.md](docs/features.md) | everything the card implements, what it does not, security notes, specifications |
+| [features.md](docs/features.md) | what the board adds to the card, security notes, specifications |
 | [hardware.md](docs/hardware.md) | wiring, voltage levels, using it as a phone's SIM, troubleshooting |
 | [building.md](docs/building.md) | build options, flashing, memory without PSRAM, the console |
 | [provisioning.md](docs/provisioning.md) | the eUICC identity (your own PKI, several CIs), Bluetooth names and passwords |
 | [usage.md](docs/usage.md) | card readers, USB, Bluetooth, a test SM-DP+, a profile for your own network, phones, the SIM Toolkit menu |
 | [testing.md](docs/testing.md) | host tests, QEMU, interoperability with osmo-smdpp and lpac, verified results |
 | [trace.md](docs/trace.md) | tracing the APDUs of a phone (or a reader, BLE, USB) with Wireshark, over USB or Wi-Fi |
-| [javacard.md](docs/javacard.md) | the Java Card runtime in the card: applets in profiles, RAM over OTA |
+| [javacard.md](docs/javacard.md) | the tools and tests here for the card's Java Card applets |
 | [development.md](docs/development.md) | code layout and conventions |
+| [freeEUICC's docs](freeEUICC/docs/) | the card itself: its [features](freeEUICC/docs/features.md), [Java Card runtime](freeEUICC/docs/javacard.md), [against a commercial card](freeEUICC/docs/javacard-diff.md), [conventions](freeEUICC/docs/development.md) |
 
 ## Repository layout
 

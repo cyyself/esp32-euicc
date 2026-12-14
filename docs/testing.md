@@ -17,6 +17,7 @@ python3 host/tests/lowmem_test.py host/euicc_shell.py host/testdata
 python3 host/tests/fuzz_apdu.py host/euicc_shell.py host/testdata
 python3 host/tests/vpcd_server_test.py            # tools/vpcd_server.py, with a fake card and the core
 # with the Java Card runtime (freeEUICC/rjcvm/): its differential test against a commercial card's answers
+# (freeEUICC/docs/javacard-diff.md)
 tools/jc_diff.py run --sim -o sim.json && tools/jc_diff.py diff host/testdata/javacard/jcdiff_commercial.json sim.json
 ```
 
@@ -334,18 +335,7 @@ port: the S3's USB-UART port, the C6's own USB port. The console log goes to
 
 ```sh
 python3 -I tools/gen_dummy_profile.py --pysim /path/to/pysim > crates/euicc/src/board/dummy_upp.rs
-# freeEUICC's (in freeEUICC/): the SGP.26 certificates, the SAIP templates, rjcvm's API tables
-python3 -I freeEUICC/tools/gen_certs.py                               # crates/freeeuicc/src/rsp/sgp26_certs.rs
-python3 -I freeEUICC/tools/gen_saip_templates.py --pysim /path/to/pysim # crates/freeeuicc/src/saip/templates.rs
-python3 -I freeEUICC/rjcvm/tools/gen_api_tables.py --etsi <ts_102241 attachment>/102241_Annex_B_Export_Files \
-    --3gpp <ts_31130 attachment>/31130_Annex_B_Export_Files         # rjcvm/src/jc/api_tables.rs (the Java Card runtime)
 ```
 
-`gen_api_tables.py` takes the Java Card part of the tables from rjcvm's `api/` (the API
-surface written from the 3.0.5 javadoc, its tokens observed from converter output for
-probe applets with `rjcvm/tools/api_probe.py`) and reads no export file of the Java Card
-SDK; the UICC part comes from the ETSI / 3GPP export files (rjcvm/docs/development.md).
-
-`gen_saip_templates.py` corrects four FIDs of pySim's `templates.py` from the SAIP
-3.0 tables (EF.MMSSMODE 4F22, EF.EXT7 6FCC, EF.MUDMIDCONFIGDATA 6FFE in the USIM and
-the ISIM) and stops on a template file it cannot map to its ASN.1 field.
+The card's (the SGP.26 certificates, the SAIP templates, rjcvm's API tables):
+[freeEUICC/docs/development.md](../freeEUICC/docs/development.md#regenerating-generated-sources).

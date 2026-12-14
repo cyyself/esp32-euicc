@@ -180,7 +180,7 @@ sets for SMS-PP RFM and RAM (000102…0F), and `make_profile.py` keeps them unle
 you give `--ota-key <32 hex digits>`: with the test keys, anyone who can send the
 card an SMS-PP can read and write its files (and, with the Java Card runtime,
 install applets: `tools/ota_ram.py` manages them from a PC with your key, as an
-OTA server would; docs/javacard.md).
+OTA server would: [javacard.md](javacard.md)).
 
 ## As the SIM of a phone (physical pins)
 
@@ -371,8 +371,9 @@ freeEUICC's git submodule `rjcvm/`. The builds use it when it is checked out (`g
 submodule update --init --recursive`); without it, or with
 `FREEEUICC_NO_JAVACARD=1` in the environment, the card has no applets. The card
 implements the runtime's `Host` trait (`freeEUICC/crates/freeeuicc/src/javacard/mod.rs`, through the
-`freeEUICC/crates/rjcvm` crate); the details, the applets in profiles, RAM over OTA
-and the tests are in [docs/javacard.md](javacard.md).
+`freeEUICC/crates/rjcvm` crate); the details, the applets in profiles and RAM over OTA
+are in [freeEUICC's javacard.md](../freeEUICC/docs/javacard.md), this repository's
+tools and tests for them in [javacard.md](javacard.md).
 
 [lpac]: https://github.com/estkme-group/lpac
 [NekokoLPA2]: https://github.com/iebb/NekokoLPA2
