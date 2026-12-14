@@ -68,7 +68,7 @@ impl LentCard for OwnCard {
         let (session, atr) = OwnCard::with(|euicc| {
             euicc.set_terminal_active(true);
             euicc.card_reset();
-            let atr = euicc.atr().to_vec();
+            let atr = euicc.host_atr(); // its TPDUs are T=0's
             trace::host_atr(Source::Relay, &atr);
             (card::new_terminal_session(), atr)
         })?;

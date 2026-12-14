@@ -90,6 +90,7 @@ fn card_config() -> euicc::Config {
     }
     let mut cfg = euicc::Config {
         ta1: config::TA1,
+        t1: config::T1,
         class_indicator: config::CLASS_INDICATOR,
         uicc_char: config::UICC_CHAR,
         default_dp_address: config::DEFAULT_SMDP.into(),

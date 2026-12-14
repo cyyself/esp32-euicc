@@ -55,8 +55,8 @@ cargo build --release    # options: CONFIG_EUICC_... in the sdkconfig.defaults f
 ## Build options
 
 The build options are the Kconfig menu "ESP32 eUICC"
-(`firmware/components/euicc_config/Kconfig.projbuild`): SIM pins and UART, ATR TA1
-and voltage class, USB CCID and its IDs, BLE and its default protocol and power,
+(`firmware/components/euicc_config/Kconfig.projbuild`): SIM pins and UART, ATR TA1,
+T=1 and voltage class, USB CCID and its IDs, BLE and its default protocol and power,
 the SIM Toolkit menu (and its "Debug"), the dummy profile, the default SM-DP+ and root SM-DS addresses, ARA-M hashes, the self test at boot,
 the flash layout and the APDU trace over Wi-Fi ([trace.md](trace.md)), and
 `CONFIG_EUICC_PIN_COUNTER_FIRST` (off by default: when on, a PIN / PUK attempt is

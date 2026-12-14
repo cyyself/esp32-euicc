@@ -10,7 +10,8 @@
 //! * [`session`]: the byte level on the SIM contacts.  It sends the ATR,
 //!   handles PPS, receives command TPDUs, sends procedure bytes, through a
 //!   [`T0Io`] the platform implements (UART / GPIOs on the ESP32-S3, a
-//!   scripted terminal in the tests).
+//!   scripted terminal in the tests).  A PPS that selects T=1 hands the
+//!   session to [`super::t1`], on the same transport.
 //! * [`transceive`]: the APDU level of what a T=0 reader exposes (61xx, 6Cxx,
 //!   GET RESPONSE).  The core runs every host interface (USB CCID, BLE)
 //!   through it, so PC/SC tools and apps see the card exactly as through a
@@ -32,9 +33,9 @@ use crate::{logi, logw};
 const EUICC_RSP_BUF_SIZE: usize = 16384;
 /// The most a command's response APDU may be: the largest response data and
 /// SW1 SW2.
-const RESPONSE_MAX: usize = EUICC_RSP_BUF_SIZE + 2;
+pub(crate) const RESPONSE_MAX: usize = EUICC_RSP_BUF_SIZE + 2;
 /// The most response data one T=0 exchange carries (Le = 0: 256 bytes).
-const LE_MAX: usize = 256;
+pub(super) const LE_MAX: usize = 256;
 /// Answers up to this size (an Le of 256 and SW1 SW2) are kept without heap,
 /// even when it is exhausted.
 const INLINE_MAX: usize = LE_MAX + 2;
@@ -52,6 +53,9 @@ const PPS0_PPS2: u8 = 0x20;
 const PPS0_PPS3: u8 = 0x40;
 /// PPS0: the protocol proposed (T).
 const PPS0_PROTOCOL: u8 = 0x0F;
+/// The protocols a PPS may select: T=0, and T=1 if the ATR offers it.
+const PROTOCOL_T0: u8 = 0;
+const PROTOCOL_T1: u8 = 1;
 /// The shortest and the longest PPS request: PPSS, PPS0, PPS1..3, PCK.
 pub(crate) const PPS_LEN: core::ops::RangeInclusive<usize> = 3..=6;
 
@@ -149,7 +153,7 @@ impl fmt::Display for T0Error {
 
 /// The byte transport of the SIM contacts, implemented by the platform: the
 /// UART on the I/O line of the ESP32-S3 firmware, a scripted terminal in the
-/// tests.
+/// tests.  T=1 ([`super::t1`]) runs on it too.
 pub trait T0Io {
     /// Receive exactly `buf.len()` bytes within `timeout_ms`.
     fn receive(&mut self, buf: &mut [u8], timeout_ms: u32) -> Result<(), T0Error>;
@@ -160,8 +164,21 @@ pub trait T0Io {
     /// after a successful PPS.
     fn set_rate(&mut self, _f: u16, _d: u8) {}
     /// Called around command processing (true: processing started), so the
-    /// platform can send NULL procedure bytes ('60') while it takes long.
+    /// platform can send NULL procedure bytes ('60') while it takes long (in
+    /// T=1: S(WTX request) blocks, see [`T0Io::set_t1`]).
     fn set_busy(&mut self, _busy: bool) {}
+    /// The session runs T=1 from now on (a PPS selected it).  While the card is
+    /// busy the platform keeps
+    /// the terminal waiting with `wait.request`, an S(WTX request) block, at
+    /// least once a BWT, and reads the terminal's answer to each (S(WTX
+    /// response)) itself: the engine never sees those blocks.  A terminal block
+    /// that comes while the card works (an R-block once BWT ran out) is dropped.
+    fn set_t1(&mut self, _wait: &super::t1::WaitExtension) {}
+    /// One etu of the session in nanoseconds (F / (D * f)), if the platform
+    /// knows the clock: T=1 times a block's characters with it.
+    fn etu_ns(&self) -> Option<u32> {
+        None
+    }
     /// Wait for the first byte of the terminal's next command, however long
     /// it takes.  While nothing arrives the platform calls `idle` now and
     /// then: the core's background work (host interface requests, storage).
@@ -203,7 +220,7 @@ impl Header {
     /// The length of a header.
     pub(crate) const LEN: usize = 5;
 
-    fn to_bytes(self) -> [u8; Header::LEN] {
+    pub(crate) fn to_bytes(self) -> [u8; Header::LEN] {
         [self.cla, self.ins.0, self.p1, self.p2, self.p3]
     }
 
@@ -260,6 +277,19 @@ pub trait T0Card {
     fn card_reset(&mut self);
     /// TA1 of the ATR (the Fi and Di offered): the limit for PPS.
     fn ta1(&self) -> u8;
+    /// The ATR offers T=1 as well as T=0: a PPS may select it.  The default:
+    /// T=0 only.
+    fn offers_t1(&self) -> bool {
+        false
+    }
+    /// One command APDU of a T=1 session, `capdu` as it came (with its Le;
+    /// `header`, `data` and Ne parsed from it): its response APDU, the data
+    /// with the status word.  The default: a card that answers as on T=0
+    /// ([`t1_over_t0`]); the core takes the APDU as it is.
+    fn process_apdu_t1(&mut self, capdu: &[u8], header: &Header, data: Option<&[u8]>, ne: usize) -> Response {
+        let _ = capdu;
+        t1_over_t0(self, header, data, ne)
+    }
     /// Background work while the terminal is idle between commands (see
     /// [`T0Io::wait_command`]); the firmware serves its host requests here.
     fn idle(&mut self) {}
@@ -437,6 +467,16 @@ impl State {
         }
     }
 
+    /// Drop the answer waiting on logical channel `channel` of `iface`: the
+    /// channel was closed, or opened again (a later use must not read it).
+    pub(crate) fn clear_channel(&mut self, iface: Interface, channel: u8) {
+        if let Some(slots) = self.interfaces.get_mut(iface.index()) {
+            if let Some(i) = slots.find(channel) {
+                slots.0[i] = None;
+            }
+        }
+    }
+
     fn slots(&mut self, iface: Interface) -> &mut Slots {
         self.alloc();
         &mut self.interfaces[iface.index()]
@@ -589,6 +629,114 @@ pub fn transceive<C: T0Card + ?Sized>(card: &mut C, capdu: &[u8], max: usize) ->
     Some(response)
 }
 
+/// One command of a T=1 session ([`super::t1`]): the APDU as it came (case 1
+/// to 4, with its Le), its header (P3: Lc, or Le), its data, and Ne, the most
+/// response data it takes (0: none, Le absent).  The response data comes with
+/// the status word (ETSI TS 102 221 7.3.2: no '61xx' or '6Cxx' procedure
+/// bytes).  An answer longer than Ne (an ES10 answer of more than 256 bytes)
+/// ends with '61xx': Ne bytes now, the rest by GET RESPONSE, as short APDUs
+/// cannot carry more.  A command without Le (as LPAs send ES10 commands) gets
+/// '61xx' alone for an answer with data, as on T=0.
+pub(super) fn command_t1<C: T0Card + ?Sized>(
+    card: &mut C,
+    capdu: &[u8],
+    header: &Header,
+    data: Option<&[u8]>,
+    ne: usize,
+) -> Response {
+    let channel = header.channel();
+    let iface = card.interface();
+    let slots = card.t0_state().slots(iface);
+
+    if data.is_none() && header.ins == Ins::GET_RESPONSE && header.p1 == 0 && header.p2 == 0 {
+        // the rest of an answer longer than Ne; Le may ask for more than is left,
+        // without Le the answer stays and is announced again
+        if let Some(left) = slots.waiting(channel).map(Waiting::remaining) {
+            if ne == 0 {
+                return Response::status(bytes_available(left));
+            }
+            if let Some(answer) = slots.get_response(channel, ne.min(left)) {
+                return answer;
+            }
+        }
+    }
+
+    let Some(slot) = slots.claim(channel) else {
+        logw!("T=1: no response buffer free (answers pending on other channels)");
+        return Response::status(Sw::NOT_ENOUGH_MEMORY);
+    };
+    let Response { data: answer, sw } = card.process_apdu_t1(capdu, header, data, ne);
+    let n = answer.len();
+    if n <= ne {
+        return Response { data: answer, sw };
+    }
+    // more than the command takes: Ne bytes now (none without Le), the rest by
+    // GET RESPONSE
+    let first = answer[..ne].to_vec();
+    let mut w = Waiting::new(channel, answer, sw);
+    w.delivered = ne;
+    card.t0_state().slots(iface).put(slot, w);
+    Response { data: first, sw: bytes_available(n - ne) }
+}
+
+/// The most GET RESPONSE commands [`t1_over_t0`] sends for one command: the
+/// longest answer, 256 bytes each.
+const T0_FETCHES_MAX: usize = RESPONSE_MAX / LE_MAX + 1;
+
+/// A T=1 command for a card that answers as on T=0 (another card behind the
+/// relay): the command as a T=0 TPDU (without Le), and what the transport
+/// layer of a T=0 terminal does with the answer (ETSI TS 102 221 7.3.1, annex
+/// C): for '6Cxx' the command again with that Le, for '61xx' GET RESPONSE,
+/// and for a warning ('62xx', '63xx') to a case 4 command GET RESPONSE too,
+/// whose data then comes with the warning.  The whole answer is fetched:
+/// [`command_t1`] keeps what goes beyond Ne, with the final status word.
+/// Without Le the answer goes as it is ('61xx': the terminal may fetch the
+/// data).
+pub fn t1_over_t0<C: T0Card + ?Sized>(card: &mut C, header: &Header, data: Option<&[u8]>, ne: usize) -> Response {
+    let mut tpdu = [0u8; Header::LEN + LE_MAX];
+    tpdu[..Header::LEN].copy_from_slice(&header.to_bytes());
+    let data = data.unwrap_or_default();
+    let len = Header::LEN + data.len().min(LE_MAX);
+    tpdu[Header::LEN..len].copy_from_slice(&data[..len - Header::LEN]);
+    let Response { data: mut answer, mut sw } = card.process_apdu(&tpdu[..len], RESPONSE_MAX, None);
+    if !answer.is_empty() {
+        return Response { data: answer, sw };
+    }
+    if ne == 0 {
+        return Response::status(sw);
+    }
+    if data.is_empty() && sw.sw1() == SW1_WRONG_LE {
+        // case 2: again with the Le the card named
+        tpdu[Header::LEN - 1] = sw.sw2();
+        return card.process_apdu(&tpdu[..Header::LEN], RESPONSE_MAX, None);
+    }
+    let warning = (!data.is_empty() && sw.is_warning()).then_some(sw);
+    let le_of = |sw2: u8| if sw2 == 0 { LE_MAX } else { usize::from(sw2) };
+    let mut le = match sw.sw1() {
+        SW1_BYTES_AVAILABLE => Some(le_of(sw.sw2())),
+        _ if warning.is_some() => Some(LE_MAX),
+        _ => None,
+    };
+    for _ in 0..T0_FETCHES_MAX {
+        let Some(want) = le.filter(|_| answer.len() + 2 < RESPONSE_MAX) else { break };
+        let get = [channel_class(header.cla), Ins::GET_RESPONSE.0, 0, 0, want as u8]; // (256: '00')
+        let more = card.process_apdu(&get, RESPONSE_MAX, None);
+        le = match more.sw.sw1() {
+            SW1_WRONG_LE if more.data.is_empty() => Some(le_of(more.sw.sw2())), // GET RESPONSE again, that Le
+            SW1_BYTES_AVAILABLE if !more.data.is_empty() => Some(le_of(more.sw.sw2())),
+            _ => None,
+        };
+        answer.extend_from_slice(&more.data);
+        sw = more.sw;
+    }
+    if let Some(warning) = warning {
+        if answer.is_empty() || sw.is_ok() {
+            sw = warning; // the data, if any, with the case 4 command's warning
+        }
+    }
+    Response { data: answer, sw }
+}
+
 // ------------------------------------------------------------- byte level
 
 /// F and D of a TA1 (or PPS1): the fastest speed a card offers; None if reserved.
@@ -624,7 +772,9 @@ impl PpsBytes {
     }
 }
 
-fn negotiate_pps(ta1: u8, io: &mut dyn T0Io) -> Result<PpsBytes, T0Error> {
+/// The PPS exchange (PPSS received) and the protocol it selected (None: the
+/// request was not answered, the terminal resets the card).
+fn negotiate_pps(ta1: u8, t1: bool, io: &mut dyn T0Io) -> Result<(PpsBytes, Option<u8>), T0Error> {
     let mut pps = PpsBytes { request: [0; 6], request_len: 0, answer: [0; 4], answer_len: 0 };
     pps.push(PPSS);
     let mut byte = [0u8; 1];
@@ -646,15 +796,16 @@ fn negotiate_pps(ta1: u8, io: &mut dyn T0Io) -> Result<PpsBytes, T0Error> {
     io.receive(&mut byte, BYTE_TIMEOUT_MS)?; // PCK
     pps.push(byte[0]);
     check ^= byte[0];
-    if check != 0 || pps0 & PPS0_PROTOCOL != 0 {
-        logw!("PPS rejected (bad PCK or protocol T={})", pps0 & PPS0_PROTOCOL);
-        return Ok(pps); // no answer: the terminal will reset
+    let protocol = pps0 & PPS0_PROTOCOL;
+    if check != 0 || !(protocol == PROTOCOL_T0 || (protocol == PROTOCOL_T1 && t1)) {
+        logw!("PPS rejected (bad PCK or protocol T={})", protocol);
+        return Ok((pps, None)); // no answer: the terminal will reset
     }
     // PPS2 and PPS3 are not answered; PPS1 if the card supports it
-    let mut reply = [PPSS, 0, 0, 0];
+    let mut reply = [PPSS, protocol, 0, 0];
     let (len, (f, d)) = match pps1.and_then(|p| pps1_rate(ta1, p).map(|rate| (p, rate))) {
         Some((p, rate)) => {
-            reply[1] = PPS0_PPS1;
+            reply[1] |= PPS0_PPS1;
             reply[2] = p;
             (3, rate)
         }
@@ -663,10 +814,10 @@ fn negotiate_pps(ta1: u8, io: &mut dyn T0Io) -> Result<PpsBytes, T0Error> {
     reply[len] = pck(&reply[..len]);
     io.send(&reply[..=len])?;
     io.set_rate(f, d);
-    logi!("PPS: F={} D={}", f, d);
+    logi!("PPS: T={} F={} D={}", protocol, f, d);
     pps.answer = reply;
     pps.answer_len = len + 1;
-    Ok(pps)
+    Ok((pps, Some(protocol)))
 }
 
 /// INS '6X' and '9X' are not instructions (they would be procedure bytes,
@@ -701,11 +852,14 @@ fn serve<C: T0Card + ?Sized>(card: &mut C, io: &mut dyn T0Io) -> Result<Infallib
         let cla = io.wait_command(&mut || card.idle())?;
         if first && cla == PPSS {
             first = false;
-            let pps = negotiate_pps(card.ta1(), io)?;
+            let (pps, protocol) = negotiate_pps(card.ta1(), card.offers_t1(), io)?;
             card.trace(Exchange::Pps {
                 request: &pps.request[..pps.request_len],
                 answer: &pps.answer[..pps.answer_len],
             });
+            if protocol == Some(PROTOCOL_T1) {
+                return super::t1::serve(card, io);
+            }
             continue;
         }
         first = false;
@@ -796,6 +950,8 @@ pub(crate) mod tests {
         /// what [`T0Card::trace`] was given, in hex: "ATR ...", "PPS req > answer",
         /// "header to_card > to_terminal sw"
         pub(crate) traced: Vec<String>,
+        /// the ATR offers T=1
+        pub(crate) t1: bool,
     }
 
     impl FakeCard {
@@ -810,6 +966,7 @@ pub(crate) mod tests {
                 calls: Vec::new(),
                 replay: VecDeque::new(),
                 traced: Vec::new(),
+                t1: false,
             }
         }
         pub(crate) fn answer(&mut self, prefix: &str, resp: &str) {
@@ -829,9 +986,9 @@ pub(crate) mod tests {
         }
         fn process_apdu(&mut self, c: &[u8], max: usize, fetch: Option<&mut dyn DataFetch>) -> Response {
             assert_eq!(max, RESPONSE_MAX);
-            if c.len() >= 2 && c[1] == 0xC0 && !self.applet {
+            if c.len() >= 2 && c[1] == 0xC0 && !self.applet && self.replay.is_empty() {
                 // GET RESPONSE with nothing pending reaches the card: the UICC answers
-                // 6985 (uicc.rs) when no applet is selected
+                // 6985 (uicc.rs) when no applet is selected (a replay answers it itself)
                 return Response::status(Sw::CONDITIONS_NOT_SATISFIED);
             }
             self.calls.push(c.to_vec());
@@ -907,6 +1064,9 @@ pub(crate) mod tests {
         }
         fn ta1(&self) -> u8 {
             0x96
+        }
+        fn offers_t1(&self) -> bool {
+            self.t1
         }
         fn trace(&mut self, exchange: Exchange<'_>) {
             self.traced.push(match exchange {
@@ -1038,16 +1198,34 @@ pub(crate) mod tests {
         pub(crate) out: Vec<u8>,
         pub(crate) rate: Option<(u16, u8)>,
         pub(crate) busy: Vec<bool>,
+        /// what [`T0Io::set_t1`] was given last
+        pub(crate) t1: Option<crate::transport::t1::WaitExtension>,
+        /// input positions where the line goes quiet: a receive with a timeout
+        /// that reaches one times out there
+        pub(crate) gaps: Vec<usize>,
     }
 
     impl Script {
         pub(crate) fn new(input: &[u8]) -> Self {
-            Script { input: input.to_vec(), pos: 0, out: Vec::new(), rate: None, busy: Vec::new() }
+            Script {
+                input: input.to_vec(),
+                pos: 0,
+                out: Vec::new(),
+                rate: None,
+                busy: Vec::new(),
+                t1: None,
+                gaps: Vec::new(),
+            }
         }
     }
 
     impl T0Io for Script {
-        fn receive(&mut self, buf: &mut [u8], _timeout_ms: u32) -> Result<(), T0Error> {
+        fn receive(&mut self, buf: &mut [u8], timeout_ms: u32) -> Result<(), T0Error> {
+            let quiet = self.gaps.iter().copied().filter(|&g| g >= self.pos && g < self.pos + buf.len()).min();
+            if let Some(gap) = quiet.filter(|_| timeout_ms != 0) {
+                self.pos = gap; // the bytes before the gap came, and are lost with the timeout
+                return Err(T0Error::Timeout);
+            }
             let bytes = self.input.get(self.pos..self.pos + buf.len()).ok_or(T0Error::Reset)?;
             buf.copy_from_slice(bytes);
             self.pos += buf.len();
@@ -1062,6 +1240,9 @@ pub(crate) mod tests {
         }
         fn set_busy(&mut self, b: bool) {
             self.busy.push(b);
+        }
+        fn set_t1(&mut self, wait: &crate::transport::t1::WaitExtension) {
+            self.t1 = Some(*wait);
         }
         fn wait_command(&mut self, _idle: &mut dyn FnMut()) -> Result<u8, T0Error> {
             let mut b = [0u8; 1];

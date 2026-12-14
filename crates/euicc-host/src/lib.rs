@@ -446,7 +446,7 @@ pub extern "C" fn euicc_card_reset() {
 /// `buf` has `max` writable bytes.
 #[no_mangle]
 pub unsafe extern "C" fn euicc_build_atr(buf: *mut u8, max: usize) -> usize {
-    let atr = with_card(None, |e| Some(e.atr()));
+    let atr = with_card(None, |e| Some(e.host_atr()));
     // SAFETY: the caller's buffer.
     atr.map_or(0, |atr| unsafe { put(&atr, buf, max) })
 }

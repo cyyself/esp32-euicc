@@ -145,14 +145,20 @@ needs to change.
   measures the CLK frequency with PCNT (1.5 ms window) and sets the UART to
   `f / 372` baud (F = 372, D = 1). It then sends the ATR, which ISO 7816-3 requires
   within 40,000 clock cycles.
-* **I/O** uses UART1 at 8 data bits, even parity and 2 stop bits (12 etu per
-  character, the T=0 character frame). TX and RX are routed to the same GPIO
+* **I/O** uses UART1 at 8 data bits and even parity. The card sends 2 stop bits (12 etu
+  per character, the character frame of T=0, and of T=1 as the ATR has no TC1) and
+  receives with one: a T=1 terminal may send its characters 11 etu apart (an iPhone
+  XR with an Intel modem does). The UART has one stop-bit setting for both directions, so it is set to 1,
+  and its `DL1_EN` bit adds the second stop bit to what it sends. TX and RX are routed to the same GPIO
   through the GPIO matrix, and the pin is open-drain. Every byte the card sends
   also arrives on RX; the driver reads that echo back and discards it.
-* **PPS**: the ATR offers TA1 = `0x96` (F = 512, D = 32). If the terminal sends PPS,
-  the UART rate becomes `f·D/F` (up to f/16).
+* **PPS**: the ATR offers TA1 = `0x96` (F = 512, D = 32), and T=1 after T=0. If the
+  terminal sends PPS, the UART rate becomes `f·D/F` (up to f/16), and the session
+  runs the protocol it chose; without a PPS it runs T=0.
 * **Long operations** (ECDSA, flash writes) are covered by T=0 NULL procedure
-  bytes (`0x60`), sent every WWT/4.
+  bytes (`0x60`), sent every WWT/4. In T=1 the card sends S(WTX request) blocks
+  instead, every BWT/4, and reads the terminal's answers itself; while the card serves
+  USB or BLE between commands, it does so once the terminal's next I-block has come.
 * ISO 7816-3 error signalling (receiver pulls I/O low on a parity error) is not
   implemented. With clean wiring this does not matter.
 
@@ -180,7 +186,9 @@ Use the serial console (UART0 at 115200 baud; the ESP32-C6: its USB port). `log 
 | `ATR N µs after RST rose (the terminal waits M µs at most)` | the card answered a reset too late and the phone takes it for mute; right after the board starts it is expected (the phone raised RST before the board ran) |
 | `CLK ... out of range` | CLK not connected, or a level problem (1.8 V CLK) |
 | Phone says "no SIM", nothing is logged | RST not connected or inverted; check that RST goes high |
-| ATR sent, then the terminal resets in a loop | baud mismatch: try `CONFIG_EUICC_TA1=0x11` (no PPS), check CLK wiring |
+| ATR sent, then the terminal resets in a loop | baud mismatch: try `CONFIG_EUICC_TA1=0x11` (no PPS), check CLK wiring; a terminal that has trouble with T=1: `CONFIG_EUICC_T1=n` |
 | Works in a reader but not in a phone | 1.8 V signalling: add a level shifter |
 
-Configured ATR (default): `3B 9A 96 80 3F 02 82 80 31 E0 73 FE 21 1F 82 90 00 C3`.
+Configured ATR (default): `3B 9A 96 80 B1 FE 45 3F 02 82 80 31 E0 73 FE 21 1F 82 90 00 C9`
+(T=0, T=1, T=15). With `CONFIG_EUICC_T1=n`, and on USB, Bluetooth and the console:
+`3B 9A 96 80 3F 02 82 80 31 E0 73 FE 21 1F 82 90 00 C3`.

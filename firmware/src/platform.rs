@@ -160,7 +160,7 @@ impl Platform for EspPlatform {
     fn contacts_speed(&self) -> Option<euicc::platform::ContactsSpeed> {
         let clk_hz = crate::iso7816::clk_hz();
         let (f, d) = crate::iso7816::rate();
-        (clk_hz != 0).then_some(euicc::platform::ContactsSpeed { clk_hz, f, d })
+        (clk_hz != 0).then_some(euicc::platform::ContactsSpeed { clk_hz, f, d, t1: crate::iso7816::t1() })
     }
 
     #[cfg(esp_idf_euicc_iso7816_relay)]

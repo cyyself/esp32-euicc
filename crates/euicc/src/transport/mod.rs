@@ -1,4 +1,4 @@
-//! The card's transports: ISO/IEC 7816-3 T=0 on the SIM contacts ([`t0`]),
+//! The card's transports: ISO/IEC 7816-3 T=0 and T=1 on the SIM contacts ([`t0`], [`t1`]),
 //! the USB CCID reader ([`ccid`]), and [`CardPort`], the card as the reader
 //! engines (CCID, the BLE protocols of [`crate::ble`]) see it; [`relay`], what the
 //! relay (sessions answered by another card) needs of both its ends.
@@ -6,6 +6,7 @@
 pub mod ccid;
 pub mod relay;
 pub mod t0;
+pub mod t1;
 
 use alloc::vec::Vec;
 

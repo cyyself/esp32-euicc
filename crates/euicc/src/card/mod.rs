@@ -16,6 +16,7 @@ use crate::apdu::Response;
 use crate::javacard::NotReceived;
 use crate::platform::{plat, Hex};
 use crate::transport::t0::{self, CommandData, DataFetch, Header, T0Card};
+use crate::transport::t1;
 use crate::transport::{CardPort, Interface};
 use crate::{logd, loge, logi, logw, Config, Euicc};
 
@@ -27,19 +28,20 @@ pub(crate) const FLUSH_DELAY_MS: u32 = 3000;
 /// partial DF name, BER-TLV objects in EF.DIR), card capabilities 'FE 21 1F',
 /// status indicator '9000'.
 const HISTORICAL_BYTES: [u8; 10] = [0x80, 0x31, 0xE0, 0x73, 0xFE, 0x21, 0x1F, 0x82, 0x90, 0x00];
-/// The length of the ATR: TS, T0, TA1, TD1, TD2, TA3, TB3, the historical
-/// bytes, TCK.
-pub(crate) const ATR_LEN: usize = 7 + HISTORICAL_BYTES.len() + 1;
 /// TS: direct convention (ISO/IEC 7816-3 8).
 const TS_DIRECT: u8 = 0x3B;
 /// T0: TA1 and TD1 follow; the low nibble is the number of historical bytes.
 const T0_TA1_TD1: u8 = 0x90;
-/// TD1: TD2 follows, protocol T=0.
+/// TD1: TD2 follows, protocol T=0 (the first offered: the protocol without a PPS).
 const TD1_TD2_T0: u8 = 0x80;
-/// TD2: TA3 and TB3 follow, T=15 (global interface bytes).
-const TD2_TA3_TB3_T15: u8 = 0x3F;
-/// TB3 (of T=15): b8 'eUICC-related functions supported' (ETSI TS 102 221).
-const TB3_EUICC: u8 = 0x82;
+/// TD2 of the ATR with T=1: TA3, TB3 and TD3 follow, T=1 (TA3 the IFSC, TB3
+/// BWI and CWI; no TC3: the LRC).
+const TD2_TA3_TB3_TD3_T1: u8 = 0xB1;
+/// The last TD: TA and TB follow, T=15 (global interface bytes: the class
+/// indicator, the eUICC byte).
+const TD_TA_TB_T15: u8 = 0x3F;
+/// TB of T=15: b8 'eUICC-related functions supported' (ETSI TS 102 221).
+const TB_EUICC: u8 = 0x82;
 
 /// Storage keys of other modules that the factory reset erases: the Java
 /// Card runtime's state, the SIM Toolkit menu setting, the card state.
@@ -124,23 +126,30 @@ impl Euicc {
         }
     }
 
-    /// The ATR: T=0, T=15 with the class indicator, eUICC functions supported.
-    pub fn atr(&self) -> [u8; ATR_LEN] {
-        let mut atr = [0u8; ATR_LEN];
-        let interface_bytes = [
-            TS_DIRECT,
-            T0_TA1_TD1 | HISTORICAL_BYTES.len() as u8,
-            self.cfg.ta1,
-            TD1_TD2_T0,
-            TD2_TA3_TB3_T15,
-            self.cfg.class_indicator,
-            TB3_EUICC,
-        ];
-        let (head, tail) = atr.split_at_mut(interface_bytes.len());
-        head.copy_from_slice(&interface_bytes);
-        tail[..HISTORICAL_BYTES.len()].copy_from_slice(&HISTORICAL_BYTES);
+    /// The ATR of the SIM contacts: T=0, T=1 if the build offers it
+    /// ([`Config::t1`]), T=15 with the class indicator, eUICC functions
+    /// supported.
+    pub fn atr(&self) -> Vec<u8> {
+        self.build_atr(self.cfg.t1)
+    }
+
+    /// The ATR the host interfaces (USB CCID, BLE, the console) give: T=0 only,
+    /// as their readers do.
+    pub fn host_atr(&self) -> Vec<u8> {
+        self.build_atr(false)
+    }
+
+    fn build_atr(&self, t1: bool) -> Vec<u8> {
+        let mut atr = Vec::with_capacity(11 + HISTORICAL_BYTES.len());
+        atr.extend_from_slice(&[TS_DIRECT, T0_TA1_TD1 | HISTORICAL_BYTES.len() as u8, self.cfg.ta1, TD1_TD2_T0]);
+        if t1 {
+            atr.extend_from_slice(&[TD2_TA3_TB3_TD3_T1, t1::IFSC, t1::TB_BWI_CWI]);
+        }
+        atr.extend_from_slice(&[TD_TA_TB_T15, self.cfg.class_indicator, TB_EUICC]);
+        atr.extend_from_slice(&HISTORICAL_BYTES);
         // TCK: the XOR of T0 to the last historical byte
-        atr[ATR_LEN - 1] = atr[1..ATR_LEN - 1].iter().fold(0, |a, b| a ^ b);
+        let tck = atr[1..].iter().fold(0, |a, b| a ^ b);
+        atr.push(tck);
         atr
     }
 
@@ -340,7 +349,7 @@ impl T0Card for Euicc {
     }
 
     fn atr(&mut self) -> Vec<u8> {
-        Euicc::atr(self).to_vec()
+        Euicc::atr(self)
     }
 
     fn card_reset(&mut self) {
@@ -349,6 +358,16 @@ impl T0Card for Euicc {
 
     fn ta1(&self) -> u8 {
         self.cfg.ta1
+    }
+
+    fn offers_t1(&self) -> bool {
+        self.cfg.t1
+    }
+
+    /// The APDU as it came: the dispatcher takes cases 1 to 4 with their Le
+    /// (RETRIEVE DATA, GET CHALLENGE and applets use Ne).
+    fn process_apdu_t1(&mut self, capdu: &[u8], _: &Header, _: Option<&[u8]>, _: usize) -> Response {
+        self.process_command(capdu, t0::RESPONSE_MAX)
     }
 }
 
@@ -363,7 +382,23 @@ impl CardPort for Euicc {
     }
 
     fn atr(&mut self) -> Vec<u8> {
-        Euicc::atr(self).to_vec()
+        self.host_atr()
+    }
+}
+
+#[cfg(test)]
+mod atr_tests {
+    use crate::{Config, Euicc};
+
+    #[test]
+    fn atr() {
+        let card = |t1| Euicc { cfg: Config { t1, ..Config::default() }, ..Euicc::default() };
+        // T=0, then T=1 (IFSC 254, BWI 4, CWI 5), then T=15: class B, eUICC
+        let with_t1 = "3B9A9680B1FE453F02828031E073FE211F829000C9";
+        let t0_only = "3B9A96803F02828031E073FE211F829000C3";
+        assert_eq!(hex::encode_upper(card(true).atr()), with_t1);
+        assert_eq!(hex::encode_upper(card(true).host_atr()), t0_only, "the host interfaces: T=0");
+        assert_eq!(hex::encode_upper(card(false).atr()), t0_only);
     }
 }
 

@@ -8,6 +8,12 @@ How to use each part: [usage.md](usage.md).
 * **ISO 7816-3 card side** on GPIOs: RST interrupt, CLK measured with PCNT, UART on
   one open-drain I/O pin. ATR, PPS (up to F=512/D=32), T=0 procedure bytes,
   61xx/6Cxx/GET RESPONSE, NULL bytes during long operations.
+* **T=1**, the block protocol, if the terminal selects it with a PPS (the ATR offers
+  T=0 first, then T=1 with IFSC 254, BWI 4, CWI 5 and the LRC): chaining both ways,
+  S(IFS), S(RESYNCH), S(ABORT), recovery with R-blocks, S(WTX) during long
+  operations. The response data comes with the status word; data beyond Le waits
+  for GET RESPONSE (`61xx`). Short APDUs only. Turning `CONFIG_EUICC_T1` off (it is
+  on by default) takes T=1 out of the ATR.
 * **UICC (ETSI TS 102 221)**: 8 logical channels (MANAGE CHANNEL), SELECT by
   FID/path/AID (partial), READ/UPDATE BINARY (incl. SFI), READ/UPDATE/SEARCH
   RECORD, INCREASE, STATUS, ACTIVATE/DEACTIVATE, VERIFY/CHANGE/DISABLE/ENABLE/

@@ -173,6 +173,8 @@ pub struct ContactsSpeed {
     /// the session (ISO/IEC 7816-3 7.1: F = 372, D = 1 unless a PPS changed them).
     pub f: u16,
     pub d: u8,
+    /// The session runs T=1 (a PPS chose it), not T=0.
+    pub t1: bool,
 }
 
 impl ContactsSpeed {

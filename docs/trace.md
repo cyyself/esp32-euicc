@@ -3,8 +3,11 @@
 The firmware can trace what a terminal exchanges with the card, to watch how a
 phone uses the SIM:
 
-* **the SIM contacts**: the T=0 exchanges as they go over the line (the ATR, a
-  PPS, and each command with its data and status word; procedure bytes left out);
+* **the SIM contacts**: the exchanges as they go over the line (the ATR, a PPS, and
+  each command with its data and status word; T=0's procedure bytes left out). In a
+  T=1 session each APDU is one record, as the terminal sent it (with its Le; a case 1
+  command gets a P3 of `00`) and with the response the card sent; the blocks
+  (chaining, R- and S-blocks, WTX) are not traced;
 * **the host interfaces**: each APDU and its response over USB (CCID), BLE and
   the console's `apdu` / `cardreset`;
 * **the [relay](#relay)**: the phone uses another card through the board: a virtual
@@ -42,7 +45,7 @@ sequence number and source: a gap in the numbers is records the board dropped. I
 says what is not as it went over the line: "cut" for a long answer whose middle was
 left out (its start and status word kept), and "Le 00 added" for a command with data
 that the card answered with `61xx` / `9Fxx`: on T=0 such a command goes without its
-Le, which Wireshark's decoders want.
+Le (on T=1, one the terminal sent without Le), which Wireshark's decoders want.
 
 The UDP datagrams are the GSMTAP records as they are, one per exchange, as osmocom
 SIMtrace sends them: Wireshark decodes them too, but they do not say which bytes went
@@ -232,10 +235,14 @@ one with this item).
   its next command, often a poll some 30 seconds later. If it does not (or, to go back,
   in a build without the debug menu), restart the phone.
 * **What the board's trace shows:** each command and answer as they are, `61xx` and `6Cxx`
-  included, but for three things. A session starts with two ATRs, the board's (which
+  included in a T=0 session (T=1: below), but for three things. A session starts with two ATRs, the board's (which
   the phone got, with the board's speed) and then the other card's. In a debug-menu
   build the card's SET UP MENU has the added item, and no item icons or text
   attributes. And the times include the way to the computer and back.
+* **T=1:** in a T=1 session the board sends the other card each command as a T=0 TPDU
+  and fetches what it announces (`61xx`, `6Cxx`, the data of a warning) with GET
+  RESPONSE itself, as a T=0 terminal's transport layer does; the trace shows the
+  command and the whole answer, not those GET RESPONSE commands.
 * **Command data:** T=0 does not say whether a command has data. The board knows the
   commands of ISO 7816-4, TS 102 221 and GlobalPlatform, and takes any other with a P3
   other than 0 as one with data.

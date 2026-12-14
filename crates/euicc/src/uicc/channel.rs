@@ -233,6 +233,7 @@ impl Euicc {
                 };
                 let mf = self.mf();
                 let issuing = self.uicc.channel(channel).app;
+                self.t0.clear_channel(interface, new.number()); // no answer of an earlier use waits on it
                 let opened = self.uicc.channel_mut(new);
                 *opened = Channel::opened(mf);
                 match issuing {
@@ -262,6 +263,7 @@ impl Euicc {
                 c.aram_rules = None;
                 c.open = false;
                 self.uicc.stores[interface.index()].reset_channel(closed); // and its STORE DATA blocks
+                self.t0.clear_channel(interface, closed.number()); // and the answer waiting for GET RESPONSE
                 Ok(Response::ok(Vec::new()))
             }
             _ => Err(Sw::INCORRECT_P1P2),

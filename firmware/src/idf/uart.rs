@@ -15,13 +15,59 @@ use super::{step, StepError};
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Uart(sys::uart_port_t);
 
-/// The character frame of the I/O line: 8 data bits, even parity, 2 stop bits.
+/// The character frame of the I/O line: 8 data bits, even parity, and one stop
+/// bit for the receiver.  The transmitter adds a second (see
+/// [`transmit_two_stop_bits`]): the card's characters are 12 etu apart, as T=0
+/// needs, while a T=1 terminal's may follow each other after 11 etu (an iPhone
+/// XR with an Intel modem: a receiver that wants two stop bits takes the next
+/// character's start bit for a framing error, and its first data bit falling
+/// for a start bit).
 const DATA_BITS: sys::uart_word_length_t = sys::uart_word_length_t_UART_DATA_8_BITS;
 const PARITY: sys::uart_parity_t = sys::uart_parity_t_UART_PARITY_EVEN;
-const STOP_BITS: sys::uart_stop_bits_t = sys::uart_stop_bits_t_UART_STOP_BITS_2;
+const STOP_BITS: sys::uart_stop_bits_t = sys::uart_stop_bits_t_UART_STOP_BITS_1;
+
+/// The UART's registers: RS485_CONF (the same offset on the ESP32-S3, C3 and C6),
+/// its DL1_EN bit ("delay the stop bit by 1 bit", the transmitter's: ESP-IDF makes
+/// the ESP32's two stop bits with it), and the ESP32-C6's REG_UPDATE register,
+/// which hands a configuration to the UART's clock domain.
+const RS485_CONF: usize = 0x4c;
+const DL1_EN: u32 = 1 << 2;
+#[cfg(esp_idf_idf_target_esp32c6)]
+const REG_UPDATE: usize = 0x98;
+
+/// The address of UART `port`'s registers (ESP-IDF soc.h, `REG_UART_BASE`).
+fn registers(port: sys::uart_port_t) -> usize {
+    let base = sys::DR_REG_UART_BASE as usize;
+    let port = port as usize;
+    if cfg!(esp_idf_idf_target_esp32c6) {
+        base + port * 0x1000
+    } else if cfg!(esp_idf_idf_target_esp32s3) {
+        base + port * 0x10000 + if port > 1 { 0xe000 } else { 0 }
+    } else {
+        base + port * 0x10000 // ESP32-C3
+    }
+}
+
+/// The transmitter of UART `port` sends a second stop bit (DL1_EN), the
+/// receiver still checks one.
+fn transmit_two_stop_bits(port: sys::uart_port_t) {
+    let rs485_conf = (registers(port) + RS485_CONF) as *mut u32;
+    // SAFETY: the UART's own register, of a driver installed and configured
+    // (uart_param_config, which also writes it, has run); no other code writes it.
+    unsafe { rs485_conf.write_volatile(rs485_conf.read_volatile() | DL1_EN) };
+    #[cfg(esp_idf_idf_target_esp32c6)]
+    {
+        let update = (registers(port) + REG_UPDATE) as *mut u32;
+        // SAFETY: as above; the bit clears once the UART has taken the configuration.
+        unsafe {
+            update.write_volatile(1);
+            while update.read_volatile() & 1 != 0 {}
+        }
+    }
+}
 
 impl Uart {
-    /// Install UART `port` on `pin` for TX *and* RX (half duplex, the frame
+    /// Install UART `port` on `pin` for TX *and* RX (half duplex, the frames
     /// above): the pin is released (high) and open drain with pull-up before
     /// the UART is routed to it, and stays open drain after.  `rx_buffer`: the
     /// driver's receive buffer (no transmit buffer: a write returns once the
@@ -63,6 +109,7 @@ impl Uart {
             let set_pin = sys::uart_set_pin(port, pin, pin, NO_PIN, NO_PIN);
             step("uart_set_pin", set_pin)?;
         }
+        transmit_two_stop_bits(port);
         gpio::keep_open_drain(pin); // the terminal owns the pull-up
 
         // SAFETY: the driver installed above.

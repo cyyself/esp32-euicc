@@ -145,7 +145,7 @@ def comment(seq, source, truncated, le_added):
     if truncated:
         c += ', cut (the middle of the answer left out)'
     if le_added:
-        c += ', Le 00 added (T=0 sends none)'
+        c += ', Le 00 added (none was sent)'
     return c
 
 

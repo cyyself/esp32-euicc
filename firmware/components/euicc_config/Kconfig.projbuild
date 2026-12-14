@@ -45,6 +45,16 @@ menu "ESP32 eUICC"
             0x95 = F 512 / D 16, 0x96 = F 512 / D 32.  The terminal selects the
             speed with PPS; lower it if your reader has trouble.
 
+    config EUICC_T1
+        bool "Offer T=1 on the SIM contacts"
+        default y
+        help
+            The ATR offers the block protocol T=1 after T=0 (IFSC 254, BWI 4,
+            CWI 5, LRC).  T=0 stays the protocol of a session without a PPS; a
+            terminal that prefers T=1 selects it with one.  Turn it off if a
+            terminal has trouble with T=1: the ATR then offers T=0 alone.
+            The USB and Bluetooth interfaces always give the T=0 ATR.
+
     config EUICC_CLASS_IND
         hex "ATR T=15 TA (clock stop / voltage class)"
         default 0x02

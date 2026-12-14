@@ -129,6 +129,9 @@ impl core::ops::BitOr for StkMenu {
 pub struct Config {
     /// TA1 of the ATR: the Fi and Di offered (ISO/IEC 7816-3 8.3)
     pub ta1: u8,
+    /// The ATR of the SIM contacts offers T=1 as well as T=0 (the terminal
+    /// chooses with a PPS).
+    pub t1: bool,
     /// TA of T=15 in the ATR: the class indicator (clock stop, voltage
     /// classes; ETSI TS 102 221)
     pub class_indicator: u8,
@@ -167,6 +170,7 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             ta1: 0x96,                                 // Fi=512, Di=32
+            t1: true,                                  // T=0 and T=1 offered
             class_indicator: 0x02,                     // class B (3 V) only, clock stop not supported
             uicc_char: 0x20,                           // clock stop not allowed, class B
             root_ds_address: "lpa.ds.gsma.com".into(), // as commercial SGP.26 test eUICCs

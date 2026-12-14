@@ -381,7 +381,7 @@ impl CardTask {
             }
             Op::BleReset { atr: sent } => {
                 self.euicc.reset_host_interface(Interface::Ble);
-                let atr = self.euicc.atr().to_vec();
+                let atr = self.euicc.host_atr();
                 if sent {
                     trace::host_atr(Source::Ble, &atr); // (the end of a session sends none)
                 }
@@ -406,7 +406,7 @@ impl CardTask {
                 self.euicc.set_terminal_active(true); // the console acts as terminal
                 self.euicc.card_reset();
                 new_terminal_session();
-                let atr = self.euicc.atr().to_vec();
+                let atr = self.euicc.host_atr();
                 trace::host_atr(Source::Console, &atr);
                 Ok(atr)
             }
@@ -450,8 +450,9 @@ fn log_task_status() {
     let ram = rtos::internal_ram();
     log::info!(
         target: "iso7816",
-        "CLK {} Hz, F={} D={}, RST={}; internal RAM: {} free, {} largest block, {} lowest ever; PSRAM: {} free",
+        "CLK {} Hz, T={}, F={} D={}, RST={}; internal RAM: {} free, {} largest block, {} lowest ever; PSRAM: {} free",
         iso7816::clk_hz(),
+        u8::from(iso7816::t1()),
         iso7816::rate().0,
         iso7816::rate().1,
         u8::from(iso7816::rst_high()),
@@ -501,7 +502,7 @@ impl T0Card for CardTask {
         self.euicc.command_data(header)
     }
     fn atr(&mut self) -> Vec<u8> {
-        self.euicc.atr().to_vec()
+        self.euicc.atr()
     }
     fn card_reset(&mut self) {
         self.euicc.card_reset(); // (also ends its last session before a relayed one)
@@ -517,6 +518,17 @@ impl T0Card for CardTask {
     }
     fn ta1(&self) -> u8 {
         self.euicc.ta1()
+    }
+    fn offers_t1(&self) -> bool {
+        self.euicc.offers_t1()
+    }
+    fn process_apdu_t1(&mut self, capdu: &[u8], header: &Header, data: Option<&[u8]>, ne: usize) -> Response {
+        #[cfg(esp_idf_euicc_iso7816_relay)]
+        if self.relay.is_some() {
+            // the other card answers as on T=0: the TPDU, and its 61xx / 6Cxx resolved
+            return t0::t1_over_t0(self, header, data, ne);
+        }
+        self.euicc.process_apdu_t1(capdu, header, data, ne)
     }
     fn idle(&mut self) {
         self.handle_requests(Serving::BetweenCommands);

@@ -22,8 +22,9 @@
 //!                         (GET INPUT), the boards this card is lent to (GET INPUT); while
 //!                         the phone uses the other card, that card's
 //!                         menu has the item that turns it off ([`relayed`])
-//!       Card speed: ...   the SIM contacts' bit rate, F and D, the clock, and the fastest
-//!                         the card offers (a platform that knows them)
+//!       Card speed: ..., T=..  the SIM contacts' bit rate and protocol (T=0 or T=1);
+//!                         chosen: F and D, the clock, and the fastest the card offers
+//!                         (a platform that knows them)
 //!       Wi-Fi             its state (the network, the board's address and MAC, the
 //!                         access point's MAC and signal strength), on/off, search networks (SELECT ITEM of the
 //!                         scan, then the password: GET INPUT), enter a network
@@ -1081,7 +1082,7 @@ impl Euicc {
             c.item(DebugMenu::Wifi as u8, b"Wi-Fi", ALPHA_MAX);
         }
         if let Some(s) = plat().contacts_speed() {
-            let speed = format!("Card speed: {}", kbits(s.bits_per_second()));
+            let speed = format!("Card speed: {}, T={}", kbits(s.bits_per_second()), u8::from(s.t1));
             c.item(DebugMenu::Speed as u8, speed.as_bytes(), ALPHA_MAX);
         }
         self.send_card_command(&c, Dialog::Debug);
@@ -1092,15 +1093,16 @@ impl Euicc {
     fn show_speed(&mut self) {
         let Some(s) = plat().contacts_speed() else { return };
         let mut t = format!(
-            "Card speed: {}\nF={} D={}, clock {}.{:02} MHz",
+            "Card speed: {}, T={}\nF={} D={}, clock {}.{:02} MHz",
             kbits(s.bits_per_second()),
+            u8::from(s.t1),
             s.f,
             s.d,
             s.clk_hz / 1_000_000,
             s.clk_hz / 10_000 % 100
         );
         if let Some((f, d)) = crate::transport::t0::rate_of_ta1(self.cfg.ta1) {
-            let fastest = crate::platform::ContactsSpeed { clk_hz: s.clk_hz, f, d };
+            let fastest = crate::platform::ContactsSpeed { clk_hz: s.clk_hz, f, d, t1: s.t1 };
             if (f, d) != (s.f, s.d) {
                 t.push_str(&format!("\nThe card offers up to F={f} D={d} ({})", kbits(fastest.bits_per_second())));
             } else {

@@ -1,8 +1,10 @@
 //! ISO/IEC 7816-3 card side on the ESP32: the hardware of the SIM contacts
-//! (the protocol, ATR / PPS / T=0, is the core's T=0 engine).
+//! (the protocol, ATR / PPS / T=0 / T=1, is the core's engines).
 //!
 //!  - I/O (C7): one GPIO, open-drain, used for UART TX *and* RX (half duplex,
-//!    8 data bits, even parity, 2 stop bits = 12 etu character frame).  Every
+//!    8 data bits, even parity; the card sends 2 stop bits = 12 etu character
+//!    frames, and receives frames with one stop bit: a T=1 terminal may send
+//!    its characters 11 etu apart).  Every
 //!    transmitted byte is also received; the echo is read back and discarded.
 //!  - CLK (C3): input to PCNT; the frequency f is measured after each reset and
 //!    the UART bit rate is set to f * D / F (1 etu = F / (D * f)).  A chip
@@ -11,7 +13,8 @@
 //!  - RST (C2): GPIO interrupt; RST low = card deactivated / reset.
 //!
 //! While the card works on a command the terminal's work waiting time is kept
-//! with NULL procedure bytes (0x60) from a periodic timer.
+//! with NULL procedure bytes (0x60) from a periodic timer; in T=1 with
+//! S(WTX request) blocks, whose answers the timer reads ([`T1Link`]).
 
 use core::cell::RefCell;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -26,6 +29,7 @@ use esp_idf_svc::hal::pcnt::PcntUnitDriver;
 use esp_idf_svc::sys::{self, EspError};
 use esp_idf_svc::timer::{EspTaskTimerService, EspTimer};
 use euicc::transport::t0::{T0Error, T0Io};
+use euicc::transport::t1::{self, WaitExtension, WtxAnswer};
 
 use crate::config;
 use crate::idf::gpio::{self, EdgeLatch, Mode, Pin, Pull};
@@ -48,7 +52,7 @@ const RATE_DEFAULT: Rate = Rate { f: 372, d: 1 };
 /// reader clock.
 const CLK_HZ_ASSUMED: u32 = 3_570_000;
 /// The T=0 character frame: start bit, 8 data bits, parity, and the guard time
-/// of 2 etu (ISO/IEC 7816-3 7.2; the UART's 2 stop bits).
+/// of 2 etu (ISO/IEC 7816-3 7.2; the UART's transmitter sends 2 stop bits).
 const CHARACTER_ETU: u32 = 12;
 /// The waiting time integer WI: the default, as the ATR has no TC2
 /// (ISO/IEC 7816-3 10.2).
@@ -103,6 +107,17 @@ const ATR_LIMIT_CLOCKS: u64 = 40_000;
 const LATE_ECHO_MAX: usize = 1024;
 /// The chunk the echo of NULL bytes is drained in.
 const NULL_ECHO_CHUNK: usize = 16;
+/// T=1: the longest the terminal's answer to an S(WTX request) is waited for once
+/// the card has its answer (it comes at once: ten characters, 45 ms at the
+/// slowest rate, F=372 at 1 MHz).
+const WTX_ANSWER_WAIT_US: i64 = 500_000;
+/// T=1: the block waiting time's 11 etu beyond its clocks.
+const BWT_EXTRA_ETU: u32 = 11;
+/// T=1: S(WTX request) blocks are sent every BWT / 4.
+const WTX_PER_BWT: u64 = 4;
+/// T=1: a request the terminal did not answer with its S(WTX response) is sent
+/// again this often before the card's answer goes out.
+const WTX_REQUEST_RETRIES: u32 = 2;
 
 /// A wait of `ms`, at least one tick (a read of zero ticks would not wait).
 fn wait_ticks(ms: u32) -> sys::TickType_t {
@@ -236,9 +251,272 @@ fn stop_null_timer() {
     }
 }
 
+// ------------------------------------------------------------------ T=1
+
+/// T=1, once a PPS selected it: the S(WTX request) blocks that keep the terminal
+/// waiting while the card works (T=0's NULL bytes), the terminal's answers to
+/// them, which the engine never sees, and during host work the terminal's next
+/// block, read ahead: an I-block waits for the card's answer.
+struct T1Link {
+    /// S(WTX request)
+    request: [u8; t1::WTX_REQUEST_LEN],
+    /// a request went out, the terminal's answer to it is not read in full
+    outstanding: bool,
+    /// bytes of the request's echo still to come
+    echo: usize,
+    /// the terminal's answer so far
+    answer: [u8; t1::BLOCK_MAX],
+    got: usize,
+    /// what the last complete answer was
+    answered: Option<WtxAnswer>,
+    /// how much of the answer had come at the timer's last tick (none came
+    /// since: given up)
+    progress: usize,
+    /// host work: the terminal's next block, read ahead (the engine takes it first)
+    held: VecDeque<u8>,
+    /// how much of a block of the terminal's had come at the last tick while the
+    /// card works (none came since: a fragment, dropped)
+    held_seen: usize,
+}
+
+impl T1Link {
+    const OFF: T1Link = T1Link {
+        request: [0; t1::WTX_REQUEST_LEN],
+        outstanding: false,
+        echo: 0,
+        answer: [0; t1::BLOCK_MAX],
+        got: 0,
+        answered: None,
+        progress: 0,
+        held: VecDeque::new(),
+        held_seen: 0,
+    };
+
+    /// Send S(WTX request): one more BWT once the terminal answers.
+    fn request(&mut self, uart: Uart) {
+        uart.write(&self.request);
+        self.outstanding = true;
+        self.echo = self.request.len();
+        self.got = 0;
+        self.answered = None;
+        self.progress = usize::MAX;
+    }
+
+    /// Read what has come of the answer to the outstanding request, waiting
+    /// `ticks` for each byte: true once it is read in full (or none is due).
+    fn pump(&mut self, uart: Uart, ticks: sys::TickType_t) -> bool {
+        while self.outstanding {
+            let mut byte = [0u8; 1];
+            if uart.read(&mut byte, ticks) == 0 {
+                return false;
+            }
+            if self.echo > 0 && self.got == 0 {
+                if byte[0] == self.request[self.request.len() - self.echo] {
+                    self.echo -= 1;
+                    continue;
+                }
+                self.echo = 0; // no echo came back: the byte is the terminal's
+            }
+            if let Some(slot) = self.answer.get_mut(self.got) {
+                *slot = byte[0];
+            }
+            self.got += 1;
+            let Some(prologue) = self.answer.first_chunk::<3>().filter(|_| self.got >= 3) else { continue };
+            match t1::block_len(prologue) {
+                Some(len) if self.got < len => {}
+                Some(len) => {
+                    self.outstanding = false;
+                    let answer = t1::wtx_answer(&self.answer[..len]);
+                    self.answered = Some(answer);
+                    match answer {
+                        WtxAnswer::Granted => {}
+                        // sent again (the timer's next tick, or `finish`)
+                        WtxAnswer::Again => log::info!(target: "iso7816", "T=1: S(WTX request) to be sent again"),
+                        WtxAnswer::Other => {
+                            log::warn!(target: "iso7816", "T=1: the terminal answered S(WTX request) with another request")
+                        }
+                    }
+                }
+                None => {
+                    self.outstanding = false; // LEN 255: invalid
+                    self.answered = Some(WtxAnswer::Again);
+                }
+            }
+        }
+        true
+    }
+
+    /// The prologue of the block read ahead.
+    fn held_prologue(&self) -> Option<[u8; 3]> {
+        (self.held.len() >= 3).then(|| [self.held[0], self.held[1], self.held[2]])
+    }
+
+    /// Host work: read ahead what has come of the terminal's next block; true
+    /// once it is complete.
+    fn read_ahead(&mut self, uart: Uart) -> bool {
+        loop {
+            let need = self.held_prologue().map_or(3, |p| t1::block_len(&p).unwrap_or(3));
+            if self.held.len() >= need {
+                return true;
+            }
+            let mut byte = [0u8; 1];
+            if uart.read(&mut byte, 0) == 0 {
+                return false;
+            }
+            self.held.push_back(byte[0]);
+        }
+    }
+
+    /// While the card works: a block of the terminal's that came meanwhile (an
+    /// R-block once its BWT ran out: the card's answer is on its way) is read and
+    /// dropped, so that the next request's echo and answer are not taken for
+    /// it; true once nothing is left.
+    fn drop_stale(&mut self, uart: Uart) -> bool {
+        loop {
+            if self.held.is_empty() && uart.buffered() == 0 {
+                return true;
+            }
+            // a block not complete yet: the rest at the next tick, unless nothing
+            // more came since the last one (a fragment)
+            if !self.read_ahead(uart) && self.held.len() != self.held_seen {
+                self.held_seen = self.held.len();
+                return false;
+            }
+            let n = self.held.len();
+            self.held.clear();
+            self.held_seen = 0;
+            log::warn!(target: "iso7816", "T=1: {n} bytes came while the card works: dropped");
+        }
+    }
+
+    /// The timer's tick: an S(WTX request) while the card works on the
+    /// terminal's I-block, or during host work once one has arrived; none until
+    /// the terminal answered the last.
+    fn tick(&mut self, uart: Uart, busy: bool, watch: bool) {
+        if self.outstanding && !self.pump(uart, 0) {
+            let progress = self.got + self.request.len() - self.echo;
+            if progress != self.progress {
+                self.progress = progress;
+                return; // the answer is coming
+            }
+            // nothing more came for a whole period: asked again
+            log::warn!(target: "iso7816", "T=1: the answer to S(WTX request) stopped after {progress} bytes");
+            self.outstanding = false;
+        }
+        let waits = if busy {
+            self.drop_stale(uart)
+        } else {
+            watch && self.read_ahead(uart) && self.held_prologue().is_some_and(|p| t1::is_i_block(&p))
+        };
+        if waits {
+            self.request(uart);
+        }
+    }
+
+    /// Wait for the answer to the outstanding request (the card task, the
+    /// timer stopped), at most [`WTX_ANSWER_WAIT_US`] each time; a request not
+    /// answered with its S(WTX response) is sent again, at most
+    /// [`WTX_REQUEST_RETRIES`] times (ETSI TS 102 221 7.2.3.4.2), before the
+    /// card's answer goes out.
+    fn finish(&mut self, uart: Uart) {
+        let mut retries = 0;
+        while self.outstanding {
+            let end = rtos::now_us() + WTX_ANSWER_WAIT_US;
+            while self.outstanding {
+                if reset_seen() {
+                    self.outstanding = false;
+                    return;
+                }
+                if !self.pump(uart, wait_ticks(POLL_MS)) && rtos::now_us() > end {
+                    log::warn!(target: "iso7816", "T=1: no answer to S(WTX request)");
+                    self.outstanding = false;
+                    return;
+                }
+            }
+            if self.answered == Some(WtxAnswer::Again) && retries < WTX_REQUEST_RETRIES {
+                retries += 1;
+                self.request(uart);
+            }
+        }
+    }
+
+    /// Host work is over: a block the terminal sent again, the same as the one
+    /// read ahead (an S(IFS request) or R-block after its BWT ran out: no WTX
+    /// may answer those), is dropped, so the card answers it once.  Another
+    /// block is kept, after it.
+    fn drop_repeats(&mut self, uart: Uart) {
+        let Some(len) = self.held_prologue().and_then(|p| t1::block_len(&p)) else { return };
+        if self.held.len() != len {
+            return; // (not complete: the engine reads the rest)
+        }
+        while uart.buffered() >= len {
+            let mut next = [0u8; t1::BLOCK_MAX];
+            let n = uart.read(&mut next[..len], 0);
+            if !self.held.iter().copied().eq(next[..n].iter().copied()) {
+                self.held.extend(&next[..n]);
+                return;
+            }
+            log::info!(target: "iso7816", "T=1: a block the terminal sent again during host work: answered once");
+        }
+    }
+
+    /// Bytes of the block read ahead, into `buf`: how many.
+    fn take_held(&mut self, buf: &mut [u8]) -> usize {
+        let n = buf.len().min(self.held.len());
+        buf.iter_mut().zip(self.held.drain(..n)).for_each(|(b, h)| *b = h);
+        n
+    }
+}
+
+/// The T=1 state of the session.
+static T1: Mutex<T1Link> = Mutex::new(T1Link::OFF);
+/// The session runs T=1 (for "status" and the SIM Toolkit menu).
+static T1_ON: AtomicBool = AtomicBool::new(false);
+
+fn t1_link() -> MutexGuard<'static, T1Link> {
+    T1.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The session on the contacts runs T=1.
+pub(crate) fn t1() -> bool {
+    T1_ON.load(Ordering::Relaxed)
+}
+
+/// T=1: wait for the terminal's answer to an outstanding S(WTX request) before
+/// the card goes on (the timer stopped).
+fn finish_wtx(end: WtxEnd) {
+    let Some(&uart) = UART.get() else { return };
+    if !t1() {
+        return;
+    }
+    let mut link = t1_link();
+    link.finish(uart);
+    match end {
+        // the terminal waits for the card's answer: what it sent meanwhile (an R-block
+        // once its BWT ran out, a fragment) is stale, and must not be taken for the
+        // answer's echo
+        WtxEnd::Busy => {
+            link.held.clear();
+            link.held_seen = 0;
+            uart.flush_input();
+        }
+        WtxEnd::HostWork => link.drop_repeats(uart),
+    }
+}
+
+/// What ends with [`finish_wtx`].
+#[derive(Clone, Copy)]
+enum WtxEnd {
+    /// the card's work on a command: its answer goes out next
+    Busy,
+    /// host work between commands: the terminal's block read ahead is the engine's
+    HostWork,
+}
+
 /// Host work (a USB / BLE / console request, a storage write) between the
 /// terminal's commands: while it runs, the terminal's WWT is kept with NULL
-/// bytes once its next command header has arrived.  Ends on drop.
+/// bytes once its next command header has arrived (T=1: its BWT with S(WTX
+/// request) once an I-block has).  Ends on drop.
 pub(crate) struct HostWatch(());
 
 impl HostWatch {
@@ -251,15 +529,19 @@ impl HostWatch {
 
 impl Drop for HostWatch {
     fn drop(&mut self) {
-        let _tx = lock_tx();
-        stop_null_timer();
-        SHARED.host_watch.store(false, Ordering::Relaxed);
+        {
+            let _tx = lock_tx();
+            stop_null_timer();
+            SHARED.host_watch.store(false, Ordering::Relaxed);
+        }
+        finish_wtx(WtxEnd::HostWork);
     }
 }
 
 /// The NULL-byte timer: one NULL byte while the card is busy, or during host
 /// work once a complete command header (and the echo of the NULL bytes sent
-/// so far) has arrived; none once the terminal reset the card.
+/// so far) has arrived; none once the terminal reset the card.  In T=1 an
+/// S(WTX request) instead ([`T1Link::tick`]).
 fn null_byte_timer() {
     let Some(_tx) = try_lock_tx() else { return };
     let Some(&uart) = UART.get() else { return };
@@ -269,6 +551,10 @@ fn null_byte_timer() {
         return;
     }
     let watch = SHARED.host_watch.load(Ordering::Relaxed);
+    if t1() {
+        t1_link().tick(uart, SHARED.busy.load(Ordering::Relaxed), watch);
+        return;
+    }
     let buffered = if watch { uart.buffered() } else { 0 };
     let nulls = SHARED.nulls_sent.load(Ordering::Relaxed) as usize;
     if SHARED.busy.load(Ordering::Relaxed) || (watch && buffered >= HEADER_LEN + nulls) {
@@ -425,8 +711,10 @@ impl Sim {
         self.late_echo.borrow_mut().clear();
         self.atr_due.set(true);
         SHARED.nulls_sent.store(0, Ordering::Relaxed);
-        // the RST latch is not cleared here: it was when RST was seen high, and a
-        // pulse during the CLK measurement must end this session
+        T1_ON.store(false, Ordering::Relaxed);
+        *t1_link() = T1Link::OFF; // T=0 until a PPS selects T=1
+                                  // the RST latch is not cleared here: it was when RST was seen high, and a
+                                  // pulse during the CLK measurement must end this session
         CLK_HZ.store(clk_hz, Ordering::Relaxed);
     }
 
@@ -468,6 +756,15 @@ impl Sim {
         while got < buf.len() {
             if self.reset_seen() {
                 return Err(T0Error::Reset);
+            }
+            if t1() {
+                // T=1: first the block read ahead during host work
+                let n = t1_link().take_held(&mut buf[got..]);
+                let n = self.drop_late_echo(&mut buf[got..got + n]);
+                if n > 0 {
+                    got += n;
+                    continue;
+                }
             }
             let poll_ms = if got > 0 || deadline.is_some() { POLL_MS } else { POLL_IDLE_MS };
             let n = self.uart.read(&mut buf[got..], wait_ticks(poll_ms));
@@ -584,6 +881,13 @@ impl T0Io for Sim {
         self.transmit(bytes)
     }
 
+    /// One etu: F / (D * f).
+    fn etu_ns(&self) -> Option<u32> {
+        let clk_hz = u64::from(self.timing_clk_hz());
+        let ns = u64::from(self.rate.f) * 1_000_000_000 / (u64::from(self.rate.d.max(1)) * clk_hz);
+        u32::try_from(ns).ok()
+    }
+
     /// The new F and D after a PPS.
     fn set_rate(&mut self, f: u16, d: u8) {
         self.uart.wait_tx_done(wait_ticks(TX_DONE_WAIT_MS));
@@ -591,16 +895,36 @@ impl T0Io for Sim {
         self.apply_rate();
     }
 
-    /// The card works on a command: keep the terminal waiting with NULL bytes.
+    /// The card works on a command: keep the terminal waiting with NULL bytes
+    /// (T=1: S(WTX request) blocks).
     fn set_busy(&mut self, busy: bool) {
         if busy {
             SHARED.busy.store(true, Ordering::Relaxed);
             start_null_timer();
         } else {
-            let _tx = lock_tx();
-            SHARED.busy.store(false, Ordering::Relaxed);
-            stop_null_timer();
+            {
+                let _tx = lock_tx();
+                SHARED.busy.store(false, Ordering::Relaxed);
+                stop_null_timer();
+            }
+            finish_wtx(WtxEnd::Busy);
         }
+    }
+
+    /// T=1 from now on: the timer keeps the terminal waiting with `wait.request`
+    /// every BWT / 4 (the card has a BWT from the terminal's block, or from its
+    /// answer to the last request; a quarter leaves room for the timer's
+    /// restarts: host work between commands, a storage write, then the
+    /// command's processing).
+    fn set_t1(&mut self, wait: &WaitExtension) {
+        let clk_hz = u64::from(self.timing_clk_hz());
+        let bwt_us = u64::from(wait.bwt_clocks) * 1_000_000 / clk_hz
+            + u64::from(BWT_EXTRA_ETU * self.rate.etu_us(self.timing_clk_hz()));
+        let period = (bwt_us / WTX_PER_BWT).max(NULL_PERIOD_MIN_US);
+        SHARED.null_period_us.store(u32::try_from(period).unwrap_or(u32::MAX), Ordering::Relaxed);
+        t1_link().request = wait.request;
+        T1_ON.store(true, Ordering::Relaxed);
+        log::info!(target: "iso7816", "T=1: BWT {} ms, S(WTX request) every {} ms while the card works", bwt_us / 1000, period / 1000);
     }
 
     fn wait_command(&mut self, idle: &mut dyn FnMut()) -> Result<u8, T0Error> {

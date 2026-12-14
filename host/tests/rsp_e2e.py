@@ -3051,7 +3051,7 @@ def trace_tests(card):
              '-e', 'frame.comment'], capture_output=True, text=True).stdout.splitlines()]
         assert rows[0] == ['10.0.3.2', '10.0.3.1', '#%d console' % recs[0][0]], rows   # the ATR, from the card
         assert rows[1][:2] == ['10.0.3.1', '10.0.3.2'] and rows[2][:2] == ['10.0.3.2', '10.0.3.1'], rows  # SELECT
-        assert any(r[2].endswith(', Le 00 added (T=0 sends none)') for r in rows), rows
+        assert any(r[2].endswith(', Le 00 added (none was sent)') for r in rows), rows
     print('ok: APDU trace on the console (%d records: ATR, SELECT, STORE DATA%s)'
           % (len(recs), ', decoded by tshark' if decoded else ''))
 

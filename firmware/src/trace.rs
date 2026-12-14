@@ -142,7 +142,7 @@ impl Record {
     }
 
     /// The packets' comment: the record's sequence number and source, and what is not
-    /// as it went over the line ("#12 SIM contacts, Le 00 added (T=0 sends none)").
+    /// as it went over the line ("#12 SIM contacts, Le 00 added (none was sent)").
     #[cfg(esp_idf_euicc_wifi_trace)]
     pub(crate) fn comment(&self, le_added: bool) -> String {
         let mut c = format!("#{} {}", self.seq, self.source.name());
@@ -150,7 +150,7 @@ impl Record {
             c.push_str(", cut (the middle of the answer left out)");
         }
         if le_added {
-            c.push_str(", Le 00 added (T=0 sends none)");
+            c.push_str(", Le 00 added (none was sent)");
         }
         c
     }

@@ -27,6 +27,8 @@ pub(crate) const UART_NUM: sys::uart_port_t = sys::CONFIG_EUICC_UART_NUM as sys:
 
 /// ATR TA1: the Fi / Di offered (0x96 = F 512, D 32).
 pub(crate) const TA1: u8 = sys::CONFIG_EUICC_TA1 as u8;
+/// The ATR of the SIM contacts offers T=1 as well as T=0.
+pub(crate) const T1: bool = cfg!(esp_idf_euicc_t1);
 /// ATR TA of T=15: the class indicator (0x02 = class B).
 pub(crate) const CLASS_INDICATOR: u8 = sys::CONFIG_EUICC_CLASS_IND as u8;
 /// The UICC characteristics byte of the MF FCP.

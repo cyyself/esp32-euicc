@@ -190,7 +190,7 @@ impl BleCard for crate::Euicc {
 
     fn power_on(&mut self) -> Vec<u8> {
         self.reset_host_interface(Interface::Ble);
-        self.atr().to_vec()
+        self.host_atr()
     }
 
     fn reset(&mut self) {

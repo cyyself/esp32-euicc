@@ -18,7 +18,7 @@ brainpoolP256r1), or an identity you provision.
 
 ## Features
 
-* **SIM side:** ISO 7816-3 T=0 on three GPIOs, UICC commands (ETSI TS 102 221),
+* **SIM side:** ISO 7816-3 T=0 and T=1 on three GPIOs, UICC commands (ETSI TS 102 221),
   USIM / ISIM / CSIM, MILENAGE, TUAK and the TS.48 test algorithm, GBA_U, SUCI
   concealment, EF.ARR access control, BER-TLV files.
 * **Remote SIM Provisioning:** the ISD-R with ES10a/b/c, profile download (BSP /

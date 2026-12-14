@@ -6,6 +6,7 @@
 /// Kconfig booleans (firmware/src/config.rs), the ESP-IDF version, and the
 /// chip's capabilities.
 const CFGS: &[&str] = &[
+    "esp_idf_euicc_t1",
     "esp_idf_euicc_usb_ccid",
     "esp_idf_euicc_ble",
     "esp_idf_euicc_ble_proto_9esim",
@@ -24,6 +25,8 @@ const CFGS: &[&str] = &[
     // the chip: a pulse counter for CLK (not on the ESP32-C3), its BLE power levels
     "esp_idf_soc_pcnt_supported",
     "esp_idf_idf_target_esp32c6",
+    // the UART's registers (src/idf/uart.rs)
+    "esp_idf_idf_target_esp32s3",
     // its architecture (src/idf/rtos.rs, a yield from an interrupt)
     "esp_idf_idf_target_arch_xtensa",
     "esp_idf_idf_target_arch_riscv",
