@@ -30,7 +30,7 @@ qemu = []
 [dependencies]
 log = "0.4"
 esp-idf-svc = { version = "0.54", features = ["std", "binstart"] }
-euicc = { path = "../../crates/euicc" }
+shim = { path = "../../crates/shim" }
 
 [build-dependencies]
 embuild = "0.33"

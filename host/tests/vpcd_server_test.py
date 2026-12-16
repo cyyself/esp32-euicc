@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tools/vpcd_server.py against a board's vpcd messages (crates/euicc/src/transport/relay.rs),
+"""tools/vpcd_server.py against a board's vpcd messages (crates/shim/src/transport/relay.rs),
 with a fake card and with the virtual one (the eUICC core; needs its host library, as the
 other tests): host/tests/vpcd_server_test.py"""
 import io

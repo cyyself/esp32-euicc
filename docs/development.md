@@ -11,7 +11,7 @@ freeEUICC/             git submodule: freeEUICC, the standard eUICC (no_std + al
                        of the SIM Toolkit, the APDU level (61xx / 6Cxx, GET RESPONSE), and its
                        extension points (extension.rs) the board uses; its rjcvm/ submodule
                        is the Java Card runtime (optional); its own docs and tests
-crates/euicc/          the board's card on freeEUICC (Rust, no_std + alloc)
+crates/shim/           the board's card on freeEUICC (Rust, no_std + alloc)
   src/lib.rs           the re-exports of freeEUICC, version() (build.rs: the commits)
   src/board/           the board's freeEUICC extension (mod.rs: Board, Config, BoardCard): the
                        SIM Toolkit menu (menu.rs), ARA-M (aram.rs), the dummy profile
@@ -71,7 +71,7 @@ visibility, newtypes, no magic numbers, no panics on input, compatible stored
 data). Here also:
 
 * **The card stays freeEUICC's**: what the board adds (its menu, ARA-M, the
-  dummy profile, BLE, the console, the transports) is in `crates/euicc`, on
+  dummy profile, BLE, the console, the transports) is in `crates/shim`, on
   freeEUICC's extension points; a change of the card's standard behaviour goes
   to freeEUICC.
 * **`unsafe`** in the firmware only in `src/idf/` (`#![deny(unsafe_code)]`
@@ -85,12 +85,12 @@ data). Here also:
 * **Memory**: no stack arrays above 2 KB (the card task stack is 32 KB); the
   ESP32-C6 has no PSRAM ([building.md](building.md#memory-psram-is-optional)).
 * **Recorded vectors**: the board's vectors recorded from the C implementation
-  ([crates/euicc/testdata](../crates/euicc/testdata/README.md)) replay on
+  ([crates/shim/testdata](../crates/shim/testdata/README.md)) replay on
   freeEUICC's runner (`freeeuicc::vectors`, under `CCompat::on()`).
-* **Tests**: `cargo +stable test -p euicc` (and freeEUICC's `cargo test` in
+* **Tests**: `cargo +stable test -p shim` (and freeEUICC's `cargo test` in
   `freeEUICC/`); the Python suites (`host/tests/*.py`) run against
   `crates/euicc-host` ([testing.md](testing.md)).
-* **Generated tables**: `crates/euicc/src/board/dummy_upp.rs` (the card's:
+* **Generated tables**: `crates/shim/src/board/dummy_upp.rs` (the card's:
   freeEUICC's) are not edited by hand
   ([testing.md](testing.md#regenerating-generated-sources)).
 * **Formatting**: rustfmt with the repository's `rustfmt.toml` (120 columns,

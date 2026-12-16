@@ -10,7 +10,7 @@
 //! A session the terminal starts while the relay is connected is relayed ([`begin`]): the
 //! card task resets the other card before the session's first command and sends it each
 //! command TPDU as it came (vsmartcard's vpcd messages, the board as the reader, and the
-//! command cases: `euicc::transport::relay`; the computer's end is `vpcd_server.py`, or
+//! command cases: `shim::transport::relay`; the computer's end is `vpcd_server.py`, or
 //! vsmartcard's `vicc --reversed`).  The
 //! eUICC answers the sessions that start while the relay is not connected, and stays
 //! usable over USB and BLE meanwhile.  When the relay connects during a session of
@@ -31,13 +31,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
-use euicc::apdu::{Response, Sw};
-use euicc::platform::{Hex, RelayChange, RelayState};
-use euicc::transport::apdu::{self, ApduCard, State};
-use euicc::transport::relay::{self, RelayedMenu, Request};
-use euicc::transport::t0::{self, CommandData, Header};
-use euicc::transport::Interface;
-use euicc::Euicc;
+use shim::apdu::{Response, Sw};
+use shim::platform::{Hex, RelayChange, RelayState};
+use shim::transport::apdu::{self, ApduCard, State};
+use shim::transport::relay::{self, RelayedMenu, Request};
+use shim::transport::t0::{self, CommandData, Header};
+use shim::transport::Interface;
+use shim::Euicc;
 
 use crate::card::Job;
 use crate::idf::wifi as idf_wifi;
@@ -407,7 +407,7 @@ impl Session {
     }
 
     /// What P3 of a command is (a GET RESPONSE's, a command re-issued after '6Cxx':
-    /// Le; else as `euicc::transport::relay::command_data` guesses it).
+    /// Le; else as `shim::transport::relay::command_data` guesses it).
     pub(crate) fn command_data(&mut self, header: &Header) -> CommandData {
         if header.apdu().is_get_response() || self.t0.is_reissue(Interface::Terminal, &header.apdu()) {
             return CommandData::None;

@@ -24,7 +24,7 @@ card as it left it (its session there is over: the phone's next one starts with 
 library only; a reader needs pcsc-lite (Debian: pcscd, libpcsclite1), the core its host
 library (cargo +stable build -p euicc-host --release).
 
-The messages are vsmartcard's (crates/euicc/src/transport/relay.rs): the vpcd client is
+The messages are vsmartcard's (crates/shim/src/transport/relay.rs): the vpcd client is
 the reader (vpcd), this the card (vicc), which listens: a message is the length of its
 payload (2 bytes, big-endian) and the payload; the client's are control bytes (00 power off, 01
 power on, 02 reset, 04 the ATR, please) and command APDUs, this answers the ATR request

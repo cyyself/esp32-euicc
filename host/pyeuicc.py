@@ -1,4 +1,4 @@
-"""Python binding of the board's eUICC (crates/euicc, on freeEUICC) for the host.
+"""Python binding of the board's eUICC (crates/shim, on freeEUICC) for the host.
 
 The core is built as a shared library with a C ABI by crates/euicc-host
 (`cargo +stable build -p euicc-host --release`: target/release/libeuicc_host.so).

@@ -4,7 +4,7 @@
 //!
 //! The class driver callbacks ([`CcidClass`], in the TinyUSB task) reassemble
 //! bulk-OUT packets into CCID messages.  A worker thread hands each complete
-//! message to the card task (the CCID engine `euicc::transport::ccid` runs
+//! message to the card task (the CCID engine `shim::transport::ccid` runs
 //! there, next to the core) and sends the answer on bulk IN.  One command is in
 //! flight at a time: bulk OUT is re-armed only after the answer.  The USB
 //! transfers and their buffers are the TinyUSB wrapper's
@@ -14,7 +14,7 @@ use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 
 use esp_idf_svc::sys::EspError;
-use euicc::transport::ccid::{self, MessageLength, CLASS_DESCRIPTOR_LEN, HEADER_LEN, MAX_MESSAGE_LEN};
+use shim::transport::ccid::{self, MessageLength, CLASS_DESCRIPTOR_LEN, HEADER_LEN, MAX_MESSAGE_LEN};
 
 use crate::card::{self, Job, Op};
 use crate::config;

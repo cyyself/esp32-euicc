@@ -26,8 +26,8 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use esp_idf_svc::hal::task::queue::Queue;
 use esp_idf_svc::sys::{self, EspError};
-use euicc::platform::{Hex, TraceChange, TraceState};
-use euicc::transport::t0::Exchange;
+use shim::platform::{Hex, TraceChange, TraceState};
+use shim::transport::t0::Exchange;
 
 use crate::idf::nvs::{Key, Namespace};
 use crate::idf::rtos::{self, TaskSpec};
@@ -277,7 +277,7 @@ fn push(source: Source, kind: u8, to_card: &[&[u8]], from_card: &[&[u8]]) {
     }
 }
 
-/// An exchange on the SIM contacts (the card task's [`euicc::transport::t0::T0Card::trace`]).
+/// An exchange on the SIM contacts (the card task's [`shim::transport::t0::T0Card::trace`]).
 pub(crate) fn exchange(e: Exchange<'_>) {
     if !enabled() {
         return;

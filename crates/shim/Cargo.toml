@@ -1,5 +1,5 @@
 [package]
-name = "euicc"
+name = "shim"
 description = "The board's eUICC: freeEUICC (the standard card) with the board's own features (the SIM Toolkit board menu, ARA-M, the dummy profile, BLE management, the console) and its transports (ISO/IEC 7816-3 T=0 / T=1, USB CCID, the relay); no_std + alloc"
 edition.workspace = true
 rust-version.workspace = true

@@ -12,13 +12,13 @@ use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use esp_idf_svc::hal::cpu::Core;
-use euicc::apdu::Response;
-use euicc::console::CONSOLE_MAX;
-use euicc::platform::{Hex, Level};
-use euicc::transport::ccid::{self, Ccid};
-use euicc::transport::t0::{self, CommandData, DataFetch, Exchange, Header, T0Card, T0Error, T0Io};
-use euicc::transport::{Interface, BLE, USB};
-use euicc::{BoardCard, Config, Euicc};
+use shim::apdu::Response;
+use shim::console::CONSOLE_MAX;
+use shim::platform::{Hex, Level};
+use shim::transport::ccid::{self, Ccid};
+use shim::transport::t0::{self, CommandData, DataFetch, Exchange, Header, T0Card, T0Error, T0Io};
+use shim::transport::{Interface, BLE, USB};
+use shim::{BoardCard, Config, Euicc};
 
 use crate::idf::rtos::{self, TaskHandle, TaskSpec};
 use crate::iso7816::{self, HostWatch, Sim};
@@ -533,7 +533,7 @@ impl T0Card for CardTask {
 fn card_task(cfg: Config, platform: &'static EspPlatform) -> ! {
     let sim = Sim::new().unwrap_or_else(|e| panic!("iso7816: {e}"));
     let _ = CARD_TASK.set(TaskHandle::current());
-    let euicc = euicc::new(cfg);
+    let euicc = shim::new(cfg);
     log::info!(target: "main", "ATR {}", Hex(&euicc.atr()));
     CardTask {
         euicc,

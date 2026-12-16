@@ -12,7 +12,7 @@ use std::time::Duration;
 #[cfg(not(esp_idf_esp_console_usb_serial_jtag))]
 use esp_idf_svc::sys;
 use esp_idf_svc::sys::EspError;
-use euicc::platform::{Hex, Level};
+use shim::platform::{Hex, Level};
 
 use crate::card::{self, Job, Op};
 use crate::idf::rtos::{self, TaskSpec};
@@ -121,7 +121,7 @@ fn console_apdu(op: Op) {
 
 /// Every other line goes to the core's console (provisioning, identity, BLE
 /// and menu commands), run by the card task: the core knows its commands
-/// ([`euicc::Euicc::console_command`]), so an unknown line takes one round
+/// ([`shim::Euicc::console_command`]), so an unknown line takes one round
 /// trip through the card task's queue too (served between the terminal's
 /// commands, as the others).
 fn console_core(line: &str) {

@@ -7,9 +7,9 @@ use core::sync::atomic::{AtomicU8, Ordering};
 
 use esp_idf_svc::log::EspLogger;
 use esp_idf_svc::sys::{self, EspError};
-use euicc::platform::{Board, DeviceId, Level, Platform, RandomError, StorageError, TraceChange, TraceState};
+use shim::platform::{Board, DeviceId, Level, Platform, RandomError, StorageError, TraceChange, TraceState};
 #[cfg(esp_idf_euicc_wifi_trace)]
-use euicc::platform::{WifiChange, WifiNetwork, WifiState};
+use shim::platform::{WifiChange, WifiNetwork, WifiState};
 
 use crate::idf::nvs::{Key, Namespace};
 use crate::idf::{chip, rtos};
@@ -161,19 +161,19 @@ impl Board for EspPlatform {
         crate::trace::change(change)
     }
 
-    fn contacts_speed(&self) -> Option<euicc::platform::ContactsSpeed> {
+    fn contacts_speed(&self) -> Option<shim::platform::ContactsSpeed> {
         let clk_hz = crate::iso7816::clk_hz();
         let (f, d) = crate::iso7816::rate();
-        (clk_hz != 0).then_some(euicc::platform::ContactsSpeed { clk_hz, f, d, t1: crate::iso7816::t1() })
+        (clk_hz != 0).then_some(shim::platform::ContactsSpeed { clk_hz, f, d, t1: crate::iso7816::t1() })
     }
 
     #[cfg(esp_idf_euicc_vpcd_client)]
-    fn relay_state(&self) -> Option<euicc::platform::RelayState> {
+    fn relay_state(&self) -> Option<shim::platform::RelayState> {
         Some(crate::vpcd_client::state())
     }
 
     #[cfg(esp_idf_euicc_vpcd_client)]
-    fn relay_change(&self, change: euicc::platform::RelayChange<'_>) -> Result<(), String> {
+    fn relay_change(&self, change: shim::platform::RelayChange<'_>) -> Result<(), String> {
         crate::vpcd_client::change(change)
     }
 

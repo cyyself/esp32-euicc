@@ -1,6 +1,6 @@
 //! BLE management: NimBLE GATT server for the BLE protocols of the BLE
-//! settings ([`euicc::ble`], console "ble ..."), whose engines
-//! ([`euicc::ble::Engines`]) run behind it:
+//! settings ([`shim::ble`], console "ble ..."), whose engines
+//! ([`shim::ble::Engines`]) run behind it:
 //!
 //! ```text
 //!   9eSIM (euicc ble/nble.rs)                Nordic UART service
@@ -46,8 +46,8 @@ use std::time::Duration;
 use esp_idf_svc::hal::delay::BLOCK;
 use esp_idf_svc::hal::task::queue::Queue;
 use esp_idf_svc::sys::{self, EspError};
-use euicc::ble::{BleCard, BleLink, Engines, Proto, ProtoSettings, Settings, SettingsError, MAX_ADVERTISED};
-use euicc::BoardCard;
+use shim::ble::{BleCard, BleLink, Engines, Proto, ProtoSettings, Settings, SettingsError, MAX_ADVERTISED};
+use shim::BoardCard;
 
 use crate::card::{self, Op};
 use crate::idf::chip;
@@ -407,10 +407,10 @@ fn reconfig() {
 
 /// The controller's transmit power levels in dBm, in `esp_power_level_t` order
 /// from [`TX_LEVEL_FIRST`] to `ESP_PWR_LVL_P20`, for the BLE settings
-/// ([`euicc::Config::ble_tx_dbm`]).  ESP32-S3 (and C3): `ESP_PWR_LVL_N24` (0) ..
+/// ([`shim::Config::ble_tx_dbm`]).  ESP32-S3 (and C3): `ESP_PWR_LVL_N24` (0) ..
 /// `ESP_PWR_LVL_P20`.
 #[cfg(not(esp_idf_idf_target_esp32c6))]
-pub(crate) use euicc::ESP32S3_TX_DBM as TX_DBM;
+pub(crate) use shim::ESP32S3_TX_DBM as TX_DBM;
 /// ESP32-C6: `ESP_PWR_LVL_N15` (3) .. `ESP_PWR_LVL_P20`.
 #[cfg(esp_idf_idf_target_esp32c6)]
 pub(crate) const TX_DBM: [i8; 13] = [-15, -12, -9, -6, -3, 0, 3, 6, 9, 12, 15, 18, 20];

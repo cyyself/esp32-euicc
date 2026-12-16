@@ -4,7 +4,7 @@
 //! constants (values) and cfgs (booleans).
 
 use esp_idf_svc::sys;
-use euicc::ble::Proto;
+use shim::ble::Proto;
 
 /// A Kconfig string (bindgen: its bytes with the terminating NUL).
 const fn kconfig_str(bytes: &'static [u8]) -> &'static str {

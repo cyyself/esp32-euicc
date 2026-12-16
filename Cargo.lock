@@ -268,23 +268,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "euicc"
-version = "0.1.0"
-dependencies = [
- "aes",
- "ccm",
- "des",
- "freeeuicc",
- "hex",
- "hmac",
- "sha2",
-]
-
-[[package]]
 name = "euicc-host"
 version = "0.1.0"
 dependencies = [
- "euicc",
+ "shim",
 ]
 
 [[package]]
@@ -538,6 +525,19 @@ dependencies = [
  "cfg-if",
  "cpufeatures",
  "digest",
+]
+
+[[package]]
+name = "shim"
+version = "0.1.0"
+dependencies = [
+ "aes",
+ "ccm",
+ "des",
+ "freeeuicc",
+ "hex",
+ "hmac",
+ "sha2",
 ]
 
 [[package]]

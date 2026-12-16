@@ -31,7 +31,7 @@ use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::sntp::EspSntp;
 use esp_idf_svc::wifi::{AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi};
 
-use euicc::platform::{WifiChange, WifiNetwork, WifiState};
+use shim::platform::{WifiChange, WifiNetwork, WifiState};
 
 use crate::idf::nvs::Namespace;
 use crate::idf::rtos::{self, TaskSpec};

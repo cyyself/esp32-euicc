@@ -107,7 +107,7 @@ password.
 
 ```
 freeEUICC/           the standard eUICC (git submodule): UICC, USIM/ISIM, RSP, OTA, Java Card
-crates/euicc/        the board's card on it (Rust, no_std + alloc): the SIM Toolkit menu, ARA-M,
+crates/shim/         the board's card on it (Rust, no_std + alloc): the SIM Toolkit menu, ARA-M,
                      the dummy profile, BLE management, the console, T=0/T=1/CCID, the relay
 crates/euicc-host/   the board's card as a C library for the Python tests
 firmware/            the firmware: ISO 7816 driver, NVS storage, USB CCID, BLE, console (src/);

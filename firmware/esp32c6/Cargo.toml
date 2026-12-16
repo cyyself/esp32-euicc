@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.86"
 license = "MIT"
-description = "ESP32-C6 firmware of the eUICC: the euicc core with the ISO 7816 and BLE drivers (no USB OTG: no CCID reader)"
+description = "ESP32-C6 firmware of the eUICC: freeEUICC and the board's shim with the ISO 7816 and BLE drivers (no USB OTG: no CCID reader)"
 # the sources are shared by the chip folders (firmware/src, firmware/build.rs)
 build = "../build.rs"
 
@@ -30,7 +30,7 @@ qemu = []
 [dependencies]
 log = "0.4"
 esp-idf-svc = { version = "0.54", features = ["std", "binstart"] }
-euicc = { path = "../../crates/euicc" }
+shim = { path = "../../crates/shim" }
 
 [build-dependencies]
 embuild = "0.33"

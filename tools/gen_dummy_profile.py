@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Generate crates/euicc/src/board/dummy_upp.rs: the profile package the card
+"""Generate crates/shim/src/board/dummy_upp.rs: the profile package the card
 presents while no profile is enabled, so a phone finds a USIM, sends its
 TERMINAL PROFILE and offers the SIM Toolkit menu (switch profile, Bluetooth).
 
-  gen_dummy_profile.py --pysim <pysim checkout> [template.der] > crates/euicc/src/board/dummy_upp.rs
+  gen_dummy_profile.py --pysim <pysim checkout> [template.der] > crates/shim/src/board/dummy_upp.rs
 
 From the TS.48 profile it keeps MF, TELECOM, USIM (+ options), GSM access,
 DF.5GS and DF.SAIP, and drops ISIM, CSIM, the security domain and RFM.  The
@@ -57,7 +57,7 @@ def main():
     hdr['eUICC-Mandatory-services'] = {'usim': None, 'milenage': None}
     # (EF.DIR keeps the template's ISIM / CSIM records: the card writes the USIM's alone
     # into the dummy, board/dummy.rs `files`, so the table stays the one the recorded test
-    # vectors were made with, see crates/euicc/testdata/README.md)
+    # vectors were made with, see crates/shim/testdata/README.md)
 
     k = hashlib.sha256(b'esp32-euicc dummy profile: K').digest()[:16]
     opc = hashlib.sha256(b'esp32-euicc dummy profile: OPc').digest()[:16]

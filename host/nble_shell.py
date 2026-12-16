@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """nble_shell: the eUICC behind the BLE protocol engines, as the firmware runs
-them behind its GATT server (euicc::ble::Engines in the Rust host library):
+them behind its GATT server (shim::ble::Engines in the Rust host library):
 9eSIM, BLE-eSIM (Linklan), ESTKme, ESTKme RED and BeeSIM.  NBLE_PROTO (9esim,
 linklan, estk, estkred, beesim; default 9esim) is the build default protocol,
 NBLE_PASSWORD the primary protocol's password.  The library is
@@ -26,7 +26,7 @@ sys.path.insert(0, HERE)
 import pyeuicc  # noqa: E402
 
 RUST_LIB = os.path.join(HERE, '..', 'target', 'release', 'libeuicc_host.so')
-PROTOS = ['9esim', 'linklan', 'estk', 'estkred', 'beesim']   # euicc::ble::Proto order
+PROTOS = ['9esim', 'linklan', 'estk', 'estkred', 'beesim']   # shim::ble::Proto order
 NOTIFY = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t)
 RENAMED = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_char_p)
 

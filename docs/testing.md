@@ -7,7 +7,7 @@ QEMU.
 ## On the host
 
 ```sh
-cargo +stable test -p euicc --release           # the core's unit and differential tests
+cargo +stable test -p shim --release            # the core's unit and differential tests
 cargo +stable build -p euicc-host --release     # target/release/libeuicc_host.so
 export EUICC_HOST_LIB=$PWD/target/release/libeuicc_host.so
 python3 host/tests/rsp_e2e.py host/euicc_shell.py host/testdata --curve NIST   # and BRP
@@ -334,7 +334,7 @@ port: the S3's USB-UART port, the C6's own USB port. The console log goes to
 ## Regenerating generated sources
 
 ```sh
-python3 -I tools/gen_dummy_profile.py --pysim /path/to/pysim > crates/euicc/src/board/dummy_upp.rs
+python3 -I tools/gen_dummy_profile.py --pysim /path/to/pysim > crates/shim/src/board/dummy_upp.rs
 ```
 
 The card's (the SGP.26 certificates, the SAIP templates, rjcvm's API tables):

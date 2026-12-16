@@ -28,8 +28,8 @@ use esp_idf_svc::hal::delay::Ets;
 use esp_idf_svc::hal::pcnt::PcntUnitDriver;
 use esp_idf_svc::sys::{self, EspError};
 use esp_idf_svc::timer::{EspTaskTimerService, EspTimer};
-use euicc::transport::t0::{T0Error, T0Io};
-use euicc::transport::t1::{self, WaitExtension, WtxAnswer};
+use shim::transport::t0::{T0Error, T0Io};
+use shim::transport::t1::{self, WaitExtension, WtxAnswer};
 
 use crate::config;
 use crate::idf::gpio::{self, EdgeLatch, Mode, Pin, Pull};

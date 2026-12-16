@@ -43,7 +43,7 @@ mod wifi_trace;
 use std::time::Duration;
 
 use esp_idf_svc::sys::{self, EspError};
-use euicc::StkMenu;
+use shim::StkMenu;
 
 use crate::idf::{chip, rtos};
 use crate::platform::EspPlatform;
@@ -79,7 +79,7 @@ fn ble_address_suffix() -> String {
 }
 
 /// The core's configuration from the build options.
-fn card_config() -> euicc::Config {
+fn card_config() -> shim::Config {
     let mut stk_menu = match (config::STK_MENU, config::BLE) {
         (false, _) => StkMenu::NONE,
         (true, false) => StkMenu::PROFILES,
@@ -88,9 +88,9 @@ fn card_config() -> euicc::Config {
     if config::STK_DEBUG_MENU {
         stk_menu = stk_menu | StkMenu::DEBUG; // (the option needs the menu)
     }
-    let defaults = euicc::Config::default();
-    let mut cfg = euicc::Config {
-        card: euicc::CardConfig {
+    let defaults = shim::Config::default();
+    let mut cfg = shim::Config {
+        card: shim::CardConfig {
             uicc_char: config::UICC_CHAR,
             default_dp_address: config::DEFAULT_SMDP.into(),
             root_ds_address: config::ROOT_SMDS.into(),
@@ -162,7 +162,7 @@ fn main() {
         Ok(p) => Box::leak(Box::new(p)),
         Err(e) => storage_failed(e),
     };
-    euicc::platform::set_platform(platform);
+    shim::platform::set_platform(platform);
     log_ram("storage");
 
     // the system NVS: the RF calibration data, Wi-Fi's and the trace's settings

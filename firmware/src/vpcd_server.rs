@@ -1,7 +1,7 @@
 //! The relay's other end on the board (docs/trace.md, "The relay"): it lends its own
 //! eUICC, as `tools/vpcd_server.py` lends a computer's card, to another board whose phone
 //! then uses it (or to a computer's vpcd, vsmartcard's reader driver, in its reversed
-//! mode: the protocol, `euicc::transport::relay`).
+//! mode: the protocol, `shim::transport::relay`).
 //!
 //! "vpcd serve <address>[/<prefix>],..." on the console turns it on for these clients,
 //! "vpcd serve off" off (kept across restarts), as Debug -> Trace -> vpcd client -> "Lend
@@ -16,9 +16,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
-use euicc::transport::relay::{self, Lender, LentCard};
-use euicc::transport::Interface;
-use euicc::BoardCard;
+use shim::transport::relay::{self, Lender, LentCard};
+use shim::transport::Interface;
+use shim::BoardCard;
 
 use crate::idf::rtos::{self, TaskSpec};
 use crate::idf::wifi as idf_wifi;
@@ -58,7 +58,7 @@ struct OwnCard {
 
 impl OwnCard {
     /// Run `f` in the card task, if no phone uses the card: an error otherwise.
-    fn with<R: Send + 'static>(f: impl FnOnce(&mut euicc::Euicc) -> R + Send + 'static) -> Result<R, String> {
+    fn with<R: Send + 'static>(f: impl FnOnce(&mut shim::Euicc) -> R + Send + 'static) -> Result<R, String> {
         card::call(move |euicc| if vpcd_client::own_card_in_use() { None } else { Some(f(euicc)) })
             .map_err(|e| e.to_string())?
             .ok_or_else(|| "a phone uses this card".into())

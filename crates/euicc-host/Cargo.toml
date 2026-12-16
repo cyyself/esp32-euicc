@@ -11,4 +11,4 @@ name = "euicc_host"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-euicc = { path = "../euicc", features = ["std"] }
+shim = { path = "../shim", features = ["std"] }

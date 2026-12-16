@@ -1,7 +1,7 @@
 # Test vectors of the board's card
 
-Recorded answers that the unit tests of `crates/euicc` replay
-(`cargo +stable test -p euicc`): the board's part of the card. The vectors of
+Recorded answers that the unit tests of `crates/shim` replay
+(`cargo +stable test -p shim`): the board's part of the card. The vectors of
 the standard card (the UICC, RSP, OTA, the Java Card runtime) are freeEUICC's
 (`freeEUICC/crates/freeeuicc/testdata`). They were recorded from the C
 implementation this core was ported from: its host library ran the same
@@ -35,5 +35,5 @@ in the files, each with a comment where it is not plain:
 * `ccid/vectors.txt`: a command that is no short APDU (a byte after Le, Lc 0)
   is answered '6700' without reaching the card.
 
-`FREEEUICC_UPDATE_VECTORS=1 cargo +stable test -p euicc -- vectors_` writes the
+`FREEEUICC_UPDATE_VECTORS=1 cargo +stable test -p shim -- vectors_` writes the
 answers of the card-level vectors that differ into the files (review the diff).

@@ -15,8 +15,8 @@ use std::ffi::{c_char, c_int, c_void, CStr};
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-pub use euicc;
-use euicc::platform::{Board, DeviceId, Level, Platform, RandomError, StorageError, UNIQUE_ID_LEN};
+pub use shim;
+use shim::platform::{Board, DeviceId, Level, Platform, RandomError, StorageError, UNIQUE_ID_LEN};
 
 // ------------------------------------------------------------------ heap
 
@@ -150,7 +150,7 @@ pub unsafe extern "C" fn euicc_host_heap(out: *mut usize) {
 /// 1 if the core was built with the Java Card runtime (applets), else 0
 #[no_mangle]
 pub extern "C" fn euicc_has_javacard() -> c_int {
-    euicc::HAS_JAVACARD as c_int
+    shim::HAS_JAVACARD as c_int
 }
 
 /// restart the peak / largest block / failure counts; limit / block_limit 0 = none
@@ -291,7 +291,7 @@ pub unsafe extern "C" fn euicc_host_set_port(p: *const HostPort) {
     let port = unsafe { *p };
     *HOST.port.write().unwrap() = Some(port);
     static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| euicc::platform::set_platform(&HOST));
+    ONCE.call_once(|| shim::platform::set_platform(&HOST));
 }
 
 /// A copy of a C string argument (NULL or not UTF-8: empty).
@@ -308,10 +308,10 @@ unsafe fn c_string(s: *const c_char) -> String {
 
 // ------------------------------------------------------------------ the card
 
-use euicc::ble::Proto;
-use euicc::transport::ccid::{self, Ccid, Level as CcidLevel};
-use euicc::transport::Interface;
-use euicc::{BoardCard, Config, Euicc, StkMenu};
+use shim::ble::Proto;
+use shim::transport::ccid::{self, Ccid, Level as CcidLevel};
+use shim::transport::Interface;
+use shim::{BoardCard, Config, Euicc, StkMenu};
 use std::sync::Mutex;
 
 /// The card, owned by the library (one per process).
@@ -388,8 +388,8 @@ pub unsafe extern "C" fn euicc_default_config(cfg: *mut CConfig) {
             ble_default_proto: d.ble_default_protocol as c_int,
             stk_menu: d.stk_menu.bits().into(),
             dummy_profile: d.dummy_profile as c_int,
-            ble_tx_dbm: euicc::ESP32S3_TX_DBM.as_ptr(),
-            ble_tx_dbm_n: euicc::ESP32S3_TX_DBM.len() as c_int,
+            ble_tx_dbm: shim::ESP32S3_TX_DBM.as_ptr(),
+            ble_tx_dbm_n: shim::ESP32S3_TX_DBM.len() as c_int,
             ble_tx_dbm_default: d.ble_tx_dbm_default.into(),
             pin_counter_first: d.card.pin_counter_first as c_int,
         })
@@ -428,7 +428,7 @@ pub unsafe extern "C" fn euicc_init(cfg: *const CConfig) -> c_int {
         c.ble_tx_dbm_default = s.ble_tx_dbm_default.clamp(i8::MIN.into(), i8::MAX.into()) as i8;
         c.card.pin_counter_first = s.pin_counter_first != 0;
     }
-    let e = euicc::new(c);
+    let e = shim::new(c);
     CARD.lock().unwrap_or_else(|p| p.into_inner()).0 = Some(e);
     // a new card: the BLE session and the reader's slot state of the old one
     // end with it (the reader keeps its exchange level)
@@ -658,7 +658,7 @@ enum LinkEvent {
 #[derive(Default)]
 struct LinkEvents(Vec<LinkEvent>);
 
-impl euicc::ble::BleLink for LinkEvents {
+impl shim::ble::BleLink for LinkEvents {
     fn notify(&mut self, frame: &[u8]) {
         self.0.push(LinkEvent::Notify(frame.to_vec()));
     }
@@ -671,7 +671,7 @@ impl euicc::ble::BleLink for LinkEvents {
 /// The BLE protocol engines as the firmware's BLE worker runs them, and the
 /// link of the session.
 struct BleCell {
-    engines: euicc::ble::Engines,
+    engines: shim::ble::Engines,
     link: Option<BleLinkC>,
 }
 // SAFETY: the link's context pointer belongs to the Python caller, which calls
@@ -683,12 +683,12 @@ static BLE: Mutex<Option<BleCell>> = Mutex::new(None);
 /// Run `f` on the engines and the card; `d` if there is no card.
 fn with_ble<R>(d: R, f: impl FnOnce(&mut BleCell, &mut Euicc) -> R) -> R {
     let mut g = BLE.lock().unwrap_or_else(|p| p.into_inner());
-    let ble = g.get_or_insert_with(|| BleCell { engines: euicc::ble::Engines::new(), link: None });
+    let ble = g.get_or_insert_with(|| BleCell { engines: shim::ble::Engines::new(), link: None });
     with_card(d, |e| f(ble, e))
 }
 
 /// A client connected to the advertising set of protocol `proto` (the
-/// `euicc::ble::Proto` value) and enabled the notifications: a session starts
+/// `shim::ble::Proto` value) and enabled the notifications: a session starts
 /// (a new card session on the BLE interface; 9eSIM notifies its challenge).
 /// `max_frame` = ATT MTU - 3.  0, or -1 if `proto` is not a protocol.
 ///
@@ -696,7 +696,7 @@ fn with_ble<R>(d: R, f: impl FnOnce(&mut BleCell, &mut Euicc) -> R) -> R {
 /// `link` points to a valid `BleLinkC` whose callbacks stay valid for the session.
 #[no_mangle]
 pub unsafe extern "C" fn euicc_ble_connect(proto: c_int, max_frame: usize, link: *const BleLinkC) -> c_int {
-    let Some(p) = u8::try_from(proto).ok().and_then(|p| euicc::ble::Proto::try_from(p).ok()) else { return -1 };
+    let Some(p) = u8::try_from(proto).ok().and_then(|p| shim::ble::Proto::try_from(p).ok()) else { return -1 };
     // SAFETY: see above.
     let link = unsafe { *link };
     let mut events = LinkEvents::default();
@@ -740,7 +740,7 @@ pub extern "C" fn euicc_ble_disconnect() {
     })
 }
 
-/// The advertised protocols (`euicc::ble::Proto` values), the primary one
+/// The advertised protocols (`shim::ble::Proto` values), the primary one
 /// first: their number; at most `max` go to `out` (NULL with `max` 0: only
 /// the number).
 ///
@@ -765,7 +765,7 @@ pub unsafe extern "C" fn euicc_ble_protocols(out: *mut u8, max: usize) -> usize 
 /// `out` has `max` writable bytes.
 #[no_mangle]
 pub unsafe extern "C" fn euicc_ble_name(proto: c_int, out: *mut c_char, max: usize) -> usize {
-    let Some(p) = u8::try_from(proto).ok().and_then(|p| euicc::ble::Proto::try_from(p).ok()) else { return 0 };
+    let Some(p) = u8::try_from(proto).ok().and_then(|p| shim::ble::Proto::try_from(p).ok()) else { return 0 };
     if max == 0 {
         return 0;
     }
@@ -852,12 +852,12 @@ static CONSTS: Table<[Const; 12]> = Table([
     cst!("CCID_LEVEL_SHORT_APDU", CcidLevel::ShortApdu as u8),
     cst!("CCID_HDR_LEN", ccid::HEADER_LEN),
     cst!("CCID_MAX_MSG", ccid::MAX_MESSAGE_LEN),
-    cst!("EUICC_IF_USB", euicc::transport::USB as u8),
-    cst!("EUICC_IF_BLE", euicc::transport::BLE as u8),
-    cst!("EUICC_MAX_PROFILES", euicc::EUICC_MAX_PROFILES),
+    cst!("EUICC_IF_USB", shim::transport::USB as u8),
+    cst!("EUICC_IF_BLE", shim::transport::BLE as u8),
+    cst!("EUICC_MAX_PROFILES", shim::EUICC_MAX_PROFILES),
     cst!("CURVE_NIST_P256", 0),
     cst!("CURVE_BRP_P256", 1),
-    cst!("EUICC_BLE_NPROTO", euicc::ble::Proto::COUNT),
+    cst!("EUICC_BLE_NPROTO", shim::ble::Proto::COUNT),
     Const { name: std::ptr::null(), value: 0 },
 ]);
 
@@ -895,7 +895,7 @@ pub unsafe extern "C" fn euicc_console(line: *const c_char, out: *mut c_char, ma
 pub extern "C" fn euicc_selftest() -> c_int {
     with_card(-1, |e| match e.selftest() {
         Ok(()) => 0,
-        Err(euicc::card::SelftestFailed(n)) => c_int::try_from(n).unwrap_or(c_int::MAX),
+        Err(shim::card::SelftestFailed(n)) => c_int::try_from(n).unwrap_or(c_int::MAX),
     })
 }
 
@@ -976,7 +976,7 @@ mod tests {
 
     #[test]
     fn link_events_delivered_in_order() {
-        use euicc::ble::BleLink as _;
+        use shim::ble::BleLink as _;
         let mut frames: Vec<Vec<u8>> = Vec::new();
         let link =
             BleLinkC { notify: Some(record_frame), renamed: None, ctx: (&mut frames as *mut Vec<Vec<u8>>).cast() };
@@ -1039,7 +1039,7 @@ mod tests {
             euicc_host_set_port(&port);
             assert_eq!(euicc_init(std::ptr::null()), 0);
             // 9eSIM notifies its challenge when the session starts
-            assert_eq!(euicc_ble_connect(euicc::ble::Proto::NineEsim as c_int, 20, &link), 0);
+            assert_eq!(euicc_ble_connect(shim::ble::Proto::NineEsim as c_int, 20, &link), 0);
         }
         assert!(!frames.is_empty());
         // a new card ends the BLE session and the reader's slot state of the old one

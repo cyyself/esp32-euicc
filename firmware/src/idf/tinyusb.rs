@@ -19,7 +19,7 @@ use std::sync::OnceLock;
 
 use esp_idf_svc::sys::tinyusb as tu;
 use esp_idf_svc::sys::{esp, EspError};
-use euicc::transport::ccid::MAX_MESSAGE_LEN;
+use shim::transport::ccid::MAX_MESSAGE_LEN;
 
 /// The endpoint addresses (USB 2.0 9.6.6, bit 7: IN): bulk OUT, bulk IN,
 /// interrupt IN.
