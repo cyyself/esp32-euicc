@@ -184,7 +184,7 @@ CONFIG_EUICC_STK_DEBUG_MENU=y       # to switch it on the phone
 board the card:
 
 ```sh
-cargo +stable build -p euicc-host --release              # a virtual eUICC: the core
+cargo +stable build -p shim-host --release               # a virtual eUICC: the core
 tools/vpcd_server.py --virtual /tmp/euicc --allow 192.168.1.20
 
 tools/vpcd_server.py --list                                # or a reader: the readers, the ATR of each card

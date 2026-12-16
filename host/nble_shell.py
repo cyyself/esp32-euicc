@@ -4,7 +4,7 @@ them behind its GATT server (shim::ble::Engines in the Rust host library):
 9eSIM, BLE-eSIM (Linklan), ESTKme, ESTKme RED and BeeSIM.  NBLE_PROTO (9esim,
 linklan, estk, estkred, beesim; default 9esim) is the build default protocol,
 NBLE_PASSWORD the primary protocol's password.  The library is
-EUICC_HOST_LIB, else target/release/libeuicc_host.so.
+EUICC_HOST_LIB, else target/release/libshim_host.so.
 
   nble_shell.py [<6 hex digits of the BT address>]
 
@@ -25,7 +25,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import pyeuicc  # noqa: E402
 
-RUST_LIB = os.path.join(HERE, '..', 'target', 'release', 'libeuicc_host.so')
+RUST_LIB = os.path.join(HERE, '..', 'target', 'release', 'libshim_host.so')
 PROTOS = ['9esim', 'linklan', 'estk', 'estkred', 'beesim']   # shim::ble::Proto order
 NOTIFY = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t)
 RENAMED = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_char_p)
@@ -50,7 +50,7 @@ def ble_functions(lib, path):
     for name, (res, args) in SIGS.items():
         fn = getattr(lib.dll, name, None)
         if fn is None:
-            sys.exit('%s has no %s: build it with "cargo +stable build -p euicc-host --release"' % (path, name))
+            sys.exit('%s has no %s: build it with "cargo +stable build -p shim-host --release"' % (path, name))
         fn.restype, fn.argtypes = res, args
     return lib.dll
 

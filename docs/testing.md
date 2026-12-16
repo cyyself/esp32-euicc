@@ -8,8 +8,8 @@ QEMU.
 
 ```sh
 cargo +stable test -p shim --release            # the core's unit and differential tests
-cargo +stable build -p euicc-host --release     # target/release/libeuicc_host.so
-export EUICC_HOST_LIB=$PWD/target/release/libeuicc_host.so
+cargo +stable build -p shim-host --release      # target/release/libshim_host.so
+export EUICC_HOST_LIB=$PWD/target/release/libshim_host.so
 python3 host/tests/rsp_e2e.py host/euicc_shell.py host/testdata --curve NIST   # and BRP
 python3 host/tests/stk_test.py host/euicc_shell.py host/testdata
 python3 host/tests/provisioning_test.py host/euicc_shell.py host/testdata
@@ -24,7 +24,7 @@ tools/jc_diff.py run --sim -o sim.json && tools/jc_diff.py diff host/testdata/ja
 To test the core on the host with a phone, through a board:
 [trace.md](trace.md#relay).
 
-The core is built as a shared library with a C ABI (`crates/euicc-host`). The
+The core is built as a shared library with a C ABI (`crates/shim-host`). The
 host side is Python: the shells, the CCID twin and all tests. The BLE engine
 suites run against `host/nble_shell.py`:
 
@@ -37,7 +37,7 @@ python3 host/tests/fuzz_ble.py host/nble_shell.py --seed 1 --count 1500
   hardware ID (`EUICC_MAC`/`EUICC_UID`).
 * **Struct fields** are read through a layout table that the library exports, so
   the Python side never hard-codes a struct layout.
-* **Which library:** `target/release/libeuicc_host.so`, or the one
+* **Which library:** `target/release/libshim_host.so`, or the one
   `EUICC_HOST_LIB=...` names (e.g. a build without the Java Card runtime).
 
 * `nble` (`host/tests/nble_test.py`): the 9eSIM BLE protocol against

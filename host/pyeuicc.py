@@ -1,14 +1,14 @@
 """Python binding of the board's eUICC (crates/shim, on freeEUICC) for the host.
 
-The core is built as a shared library with a C ABI by crates/euicc-host
-(`cargo +stable build -p euicc-host --release`: target/release/libeuicc_host.so).
+The core is built as a shared library with a C ABI by crates/shim-host
+(`cargo +stable build -p shim-host --release`: target/release/libshim_host.so).
 This module implements the port layer in Python (storage in a directory, RNG,
 clock, log, hardware identity) and wraps the core's functions.  Struct fields
 are read through the layout table the library exports, so nothing here
 depends on struct layouts being hard-coded.
 
 Environment:
-  EUICC_HOST_LIB    the library (default: target/release/libeuicc_host.so)
+  EUICC_HOST_LIB    the library (default: target/release/libshim_host.so)
   EUICC_STATE_DIR   storage directory (default: ./euicc_state)
   EUICC_LOG         log level 0..3 (default 2)
   EUICC_MAC / EUICC_UID  hardware identity (12 / 32 hex digits)
@@ -20,7 +20,7 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_LIB = os.path.join(HERE, '..', 'target', 'release', 'libeuicc_host.so')
+DEFAULT_LIB = os.path.join(HERE, '..', 'target', 'release', 'libshim_host.so')
 
 c_u8p = ctypes.POINTER(ctypes.c_uint8)
 
@@ -184,7 +184,7 @@ class Lib:
     def __init__(self, path=None):
         path = path or os.environ.get('EUICC_HOST_LIB') or DEFAULT_LIB
         if not os.path.exists(path):
-            raise FileNotFoundError('%s not found: build the core with "cargo +stable build -p euicc-host '
+            raise FileNotFoundError('%s not found: build the core with "cargo +stable build -p shim-host '
                                     '--release" (or set EUICC_HOST_LIB)' % path)
         self.dll = ctypes.CDLL(os.path.abspath(path))
         for name, (res, args) in self._sigs.items():

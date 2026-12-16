@@ -22,7 +22,7 @@ The vpcd client resets the card when the phone does, and sends each command of t
 phone's; the card's answer goes back as it came.  A client that connects again finds the
 card as it left it (its session there is over: the phone's next one starts with a reset).  Standard
 library only; a reader needs pcsc-lite (Debian: pcscd, libpcsclite1), the core its host
-library (cargo +stable build -p euicc-host --release).
+library (cargo +stable build -p shim-host --release).
 
 The messages are vsmartcard's (crates/shim/src/transport/relay.rs): the vpcd client is
 the reader (vpcd), this the card (vicc), which listens: a message is the length of its

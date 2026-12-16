@@ -1,13 +1,13 @@
 [package]
-name = "euicc-host"
-description = "Host build of the eUICC core for the Python tests (C ABI, libeuicc_host.so)"
+name = "shim-host"
+description = "Host build of the board's card (the shim on freeEUICC) for the Python tests (C ABI, libshim_host.so)"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 version.workspace = true
 
 [lib]
-name = "euicc_host"
+name = "shim_host"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]

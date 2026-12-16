@@ -1,6 +1,6 @@
 //! Host build of the eUICC core for the Python tests (`host/pyeuicc.py`): a C
 //! ABI the tests drive through ctypes
-//! (`EUICC_HOST_LIB=target/release/libeuicc_host.so`).
+//! (`EUICC_HOST_LIB=target/release/libshim_host.so`).
 //!
 //!  - the platform calls Python callbacks registered with [`euicc_host_set_port`];
 //!  - every allocation of the library is counted ([`euicc_host_heap`]) and can

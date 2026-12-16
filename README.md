@@ -109,7 +109,7 @@ password.
 freeEUICC/           the standard eUICC (git submodule): UICC, USIM/ISIM, RSP, OTA, Java Card
 crates/shim/         the board's card on it (Rust, no_std + alloc): the SIM Toolkit menu, ARA-M,
                      the dummy profile, BLE management, the console, T=0/T=1/CCID, the relay
-crates/euicc-host/   the board's card as a C library for the Python tests
+crates/shim-host/    the board's card as a C library for the Python tests
 firmware/            the firmware: ISO 7816 driver, NVS storage, USB CCID, BLE, console (src/);
                      a folder per chip: esp32s3, esp32c6, esp32c3 (QEMU only)
 host/                Python around the core: shells, the CCID twin, the test suites

@@ -26,7 +26,7 @@ crates/shim/           the board's card on freeEUICC (Rust, no_std + alloc)
   src/platform.rs      freeEUICC's platform and the board's services (chip ID, trace, Wi-Fi,
                        relay, contacts speed); crypto.rs: what BLE and the console need
   testdata/            the board's vectors recorded from the C implementation (README.md)
-crates/euicc-host/     the board's card as libeuicc_host.so (C ABI) for the Python tests
+crates/shim-host/      the board's card as libeuicc_host.so (C ABI) for the Python tests
 firmware/              the firmware (esp-idf-svc), sources shared by the chips (src/, build.rs):
                        ISO 7816 driver (iso7816.rs), the card task (card.rs), NVS platform,
                        console, TinyUSB CCID (usb_ccid.rs; usb_ccid_none.rs without USB OTG),
@@ -89,7 +89,7 @@ data). Here also:
   freeEUICC's runner (`freeeuicc::vectors`, under `CCompat::on()`).
 * **Tests**: `cargo +stable test -p shim` (and freeEUICC's `cargo test` in
   `freeEUICC/`); the Python suites (`host/tests/*.py`) run against
-  `crates/euicc-host` ([testing.md](testing.md)).
+  `crates/shim-host` ([testing.md](testing.md)).
 * **Generated tables**: `crates/shim/src/board/dummy_upp.rs` (the card's:
   freeEUICC's) are not edited by hand
   ([testing.md](testing.md#regenerating-generated-sources)).
