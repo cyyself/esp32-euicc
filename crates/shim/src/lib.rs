@@ -36,12 +36,12 @@ pub use freeeuicc::{
 #[allow(unused_imports)]
 pub(crate) use platform::{logd, loge, logi, logw};
 
-/// The version of the build: the commits of esp32-euicc, freeEUICC and rjcvm
+/// The version of the build: the commits of freeEUICC-HW, freeEUICC and rjcvm
 /// (if the build has the Java Card runtime), "-dirty" for one with changes:
-/// "esp32-euicc 9b8ab4e0c1d2, freeEUICC 6439baf1a2b3, rjcvm c7229574def3".
+/// "freeEUICC-HW 9b8ab4e0c1d2, freeEUICC 6439baf1a2b3, rjcvm c7229574def3".
 pub fn version() -> alloc::string::String {
     let mut v =
-        alloc::format!("esp32-euicc {}, freeEUICC {}", env!("EUICC_VERSION_MAIN"), env!("EUICC_VERSION_FREEEUICC"));
+        alloc::format!("freeEUICC-HW {}, freeEUICC {}", env!("EUICC_VERSION_MAIN"), env!("EUICC_VERSION_FREEEUICC"));
     if HAS_JAVACARD {
         v.push_str(", rjcvm ");
         v.push_str(env!("EUICC_VERSION_RJCVM"));

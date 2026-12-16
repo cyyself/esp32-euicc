@@ -380,8 +380,8 @@ fn esp32_config() -> Config {
     let d = Config::default();
     Config {
         card: shim::CardConfig { sas_accreditation_number: "ESP32-EUICC-TEST".into(), ..d.card.clone() },
-        menu_title: "ESP32 eUICC".into(),
-        ble_name_tag: "ESP32".into(),
+        menu_title: "freeEUICC-HW".into(),
+        ble_name_tag: "freeEUICC".into(),
         ble_tx_dbm: ESP32S3_TX_DBM.to_vec(),
         ..d
     }

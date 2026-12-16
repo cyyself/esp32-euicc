@@ -3,7 +3,7 @@
 # there, in the env.sh environment):
 #   firmware/esp32/mkimage.sh <chip>     chip: esp32s3, esp32c6, esp32c3 (QEMU); in a chip folder: ../mkimage.sh
 # in <chip>/target/<rust target>/release:
-#   esp32-euicc-fw.bin   the app (for 0x10000: esptool write_flash 0x10000, or tools/flash_euicc.py)
+#   freeEUICC-HW.bin     the app (for 0x10000: esptool write_flash 0x10000, or tools/flash_euicc.py)
 #   flash.bin            a 4 MB image for QEMU: bootloader, the board's partition table, app
 #   partitions.bin       the partition table of the build's layout (CONFIG_EUICC_LAYOUT_*):
 #                        partitions.csv, or partitions-large-app.csv
@@ -35,16 +35,16 @@ if python -c 'import esptool, sys; sys.exit(int(esptool.__version__.split(".")[0
 else
     MODE=--flash_mode SIZE=--flash_size MERGE=merge_bin PAD=--fill-flash-size
 fi
-python -m esptool --chip "$CHIP" elf2image $MODE dio $SIZE 4MB -o "$T/esp32-euicc-fw.bin" "$T/esp32-euicc-fw" > /dev/null
+python -m esptool --chip "$CHIP" elf2image $MODE dio $SIZE 4MB -o "$T/freeEUICC-HW.bin" "$T/freeEUICC-HW" > /dev/null
 python "$IDF_PATH/components/partition_table/gen_esp32part.py" "$CSV" "$T/partitions.bin" > /dev/null
 # the app must fit its slot (the card data follows it)
 SLOT=$(awk -F, '$1 ~ /^factory/ {gsub(/ /, "", $5); print $5}' "$CSV")
-SIZE=$(wc -c < "$T/esp32-euicc-fw.bin")
+SIZE=$(wc -c < "$T/freeEUICC-HW.bin")
 if [ "$SIZE" -gt $((SLOT)) ]; then
-    echo "esp32-euicc-fw.bin is $SIZE bytes, the app slot of $(basename "$CSV") $((SLOT)): choose the large-app layout (CONFIG_EUICC_LAYOUT_LARGE_APP)" >&2
+    echo "freeEUICC-HW.bin is $SIZE bytes, the app slot of $(basename "$CSV") $((SLOT)): choose the large-app layout (CONFIG_EUICC_LAYOUT_LARGE_APP)" >&2
     exit 1
 fi
 echo "layout: $(basename "$CSV"), app $SIZE of $((SLOT)) bytes"
 python -m esptool --chip "$CHIP" $MERGE $PAD 4MB -o "$T/flash.bin" \
-    0x0 "$T/bootloader.bin" 0x8000 "$T/partitions.bin" 0x10000 "$T/esp32-euicc-fw.bin" > /dev/null
-ls -la "$T/esp32-euicc-fw.bin" "$T/flash.bin"
+    0x0 "$T/bootloader.bin" 0x8000 "$T/partitions.bin" 0x10000 "$T/freeEUICC-HW.bin" > /dev/null
+ls -la "$T/freeEUICC-HW.bin" "$T/flash.bin"

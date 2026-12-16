@@ -53,20 +53,20 @@ features](../freeEUICC/docs/features.md). How to use each part:
   connected to, and only that protocol's GATT service works on it. One
   connection at a time; nothing is advertised while it lasts.
   * **BLE-eSIM** (Linksfield/Linklan cards; the default), advertised as
-    `BLE-eSIM-ESP32-xxxxxx`, Nordic UART service. It uses a password-authenticated
+    `BLE-eSIM-freeEUICC-xxxx`, Nordic UART service. It uses a password-authenticated
     handshake (HMAC-SHA256) and an AES-CCM session, with an APDU bridge (open
     channel, transmit, close). The default password is derived from the chip's
     eFuse unique ID.
   * **9eSIM**, advertised as `9eSIM` + 6 hex digits (`9eSIM1A2B3C`), Nordic UART
     service. It uses a 3DES challenge/response and framed APDUs with checksum.
     It supports the mode and ping vendor commands and rename/password change.
-  * **ESTKme**, advertised as `ESTKme-ESP32-xxxxxx`, service `4553` (write
+  * **ESTKme**, advertised as `ESTKme-freeEUICC-xxxxxx`, service `4553` (write
     `6D65`, notify `544B`): `cmd | length | data` messages for claim, power on
     (the ATR) and APDUs.
-  * **ESTKme RED**, advertised as `ESTKme RED ESP32-xxxxxx`, the same service
+  * **ESTKme RED**, advertised as `ESTKme RED freeEUICC-xx`, the same service
     with USB CCID messages: IccPowerOn/Off, GetSlotStatus, XfrBlock,
     parameters.
-  * **BeeSIM**, advertised as `BeeSIM-ESP32-xxxxxx`, service `AE30` (write
+  * **BeeSIM**, advertised as `BeeSIM-freeEUICC-xxxxxx`, service `AE30` (write
     `AE01`, notify `AE02`): APDUs in `total | index | data` frames, plus its
     power and reset commands. Its firmware-update check gets an error, so the
     app cannot try to update the card.

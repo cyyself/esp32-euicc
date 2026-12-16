@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Flash an ESP32-S3 or ESP32-C6 with the esp32-euicc firmware and give it its
+"""Flash an ESP32-S3 or ESP32-C6 with the freeEUICC-HW firmware and give it its
 own identity.
 
   tools/flash_euicc.py -p /dev/ttyUSB0                  # ESP32-S3
@@ -9,7 +9,7 @@ own identity.
    and the card data where the board's own partition table has it, if the new layout
    has it elsewhere (its keys would stay behind outside the new table),
 2. flashes bootloader, partition table and app (firmware/esp32/mkimage.sh: bootloader.bin,
-   partitions.bin, esp32-euicc-fw.bin in firmware/esp32/<chip>/target/<Rust target>/release,
+   partitions.bin, freeEUICC-HW.bin in firmware/esp32/<chip>/target/<Rust target>/release,
    or the directory given with --build),
 3. issues a random EID (89049032...): key generated on the card, eUICC certificates
    signed by the GSMA SGP.26 test EUM (certs/sgp26-v3.0: its key is published with
@@ -89,7 +89,7 @@ def release_build(chip):
     """the release build of a chip folder (firmware/esp32/mkimage.sh writes the images there)"""
     return os.path.join(HERE, '..', 'firmware', 'esp32', chip, 'target', CHIPS[chip], 'release')
 
-FILES = (('0x0', 'bootloader.bin'), ('0x8000', 'partitions.bin'), ('0x10000', 'esp32-euicc-fw.bin'))
+FILES = (('0x0', 'bootloader.bin'), ('0x8000', 'partitions.bin'), ('0x10000', 'freeEUICC-HW.bin'))
 
 
 def partition(table, label):
@@ -168,7 +168,7 @@ def main():
     ap.add_argument('-p', '--port', required=True, help='console port of the board (S3: USB-UART; C6: its USB port), e.g. /dev/ttyUSB0')
     ap.add_argument('--chip', choices=sorted(CHIPS), default='esp32s3', help='the board\'s chip (default esp32s3)')
     ap.add_argument('--build',
-                    help='directory with bootloader.bin, partitions.bin and esp32-euicc-fw.bin '
+                    help='directory with bootloader.bin, partitions.bin and freeEUICC-HW.bin '
                          '(default: the chip\'s release build, firmware/esp32/mkimage.sh <chip>)')
     ap.add_argument('--pki', default=P.SGP26_DIR,
                     help='the EUM that signs the board\'s certificate: a directory from euicc_prov.py pki-init '
@@ -211,17 +211,17 @@ def main():
             raise SystemExit('%s: %s not found (build the firmware, then firmware/esp32/mkimage.sh)'
                              % (build, ', '.join(missing)))
         # images of another chip would be refused only after the erase below
-        for name in ('bootloader.bin', 'esp32-euicc-fw.bin'):
+        for name in ('bootloader.bin', 'freeEUICC-HW.bin'):
             chip_id = image_chip_id(os.path.join(build, name))
             if chip_id != CHIP_IDS[a.chip]:
                 raise SystemExit('%s: %s is not an image for the %s (chip ID %s, expected %d): '
                                  'check --chip and --build' % (build, name, a.chip, chip_id, CHIP_IDS[a.chip]))
         table = os.path.join(build, 'partitions.bin')
-        app = os.path.join(build, 'esp32-euicc-fw.bin')
+        app = os.path.join(build, 'freeEUICC-HW.bin')
         part = app_partition(table)
         if not part:
             raise SystemExit('%s: no app partition' % table)
-        files = [(hex(part[0]) if f == 'esp32-euicc-fw.bin' else off, f) for off, f in FILES]
+        files = [(hex(part[0]) if f == 'freeEUICC-HW.bin' else off, f) for off, f in FILES]
         write = ['write_flash'] + [x for off, f in files for x in (off, os.path.join(build, f))]
         lim = part[1]
         if os.path.getsize(app) > lim:

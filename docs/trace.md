@@ -11,7 +11,7 @@ phone uses the SIM:
 * **the host interfaces**: each APDU and its response over USB (CCID), BLE and
   the console's `apdu` / `cardreset`;
 * **the [relay](#relay)**: the phone uses another card through the board: a virtual
-  eUICC, another esp32-euicc, or another ISO 7816 chip.
+  eUICC, another freeEUICC-HW board, or another ISO 7816 chip.
 
 Wireshark decodes the trace without plugins: its "GSM SIM" dissector names the commands and files
 (`SELECT File EF.IMSI`, `READ BINARY`, `AUTHENTICATE`), decodes SIM Toolkit
@@ -160,7 +160,7 @@ two say to each other. The card is one of three:
   build the tests use, `vpcd_server.py --virtual`), to test a change of the core with a
   phone without flashing the board, with the core's log on the terminal and a debugger
   at hand;
-* **another esp32-euicc**: its eUICC, which it lends
+* **another freeEUICC-HW board**: its eUICC, which it lends
   ([below](#a-board-lends-its-own-card)), to use a board's profiles from a phone in
   another board;
 * **another ISO 7816 chip** in a card reader of a computer (`vpcd_server.py --reader`), to
@@ -169,7 +169,7 @@ two say to each other. The card is one of three:
 ```
 phone -- SIM contacts --> board -+-- Wi-Fi, TCP --> computer: vpcd_server.py --> virtual eUICC
                            |     |                                              or a card in a PC/SC reader
-                           |     +-- Wi-Fi, TCP --> another esp32-euicc ("vpcd serve")
+                           |     +-- Wi-Fi, TCP --> another freeEUICC-HW board ("vpcd serve")
                            +--> the trace (USB, TCP or UDP) --> Wireshark
 ```
 

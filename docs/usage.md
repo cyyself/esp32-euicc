@@ -57,9 +57,10 @@ current lpac.
 
 ## Over Bluetooth (BLE-eSIM, 9eSIM, ESTKme, ESTKme RED, BeeSIM)
 
-By default the card speaks **BLE-eSIM** and advertises `BLE-eSIM-ESP32-` + 6 hex
-digits of the BT MAC. NekokoLPA2 recognizes any name containing `BLE-eSIM`, so an
-unmodified app lists the card. It asks for the password on the first connect;
+By default the card speaks **BLE-eSIM** and advertises `BLE-eSIM-freeEUICC-` + 4
+hex digits of the BT MAC (a name has at most 23 characters, so the last 2 of the 6
+are cut). NekokoLPA2 recognizes any name containing `BLE-eSIM`, so an unmodified
+app lists the card. It asks for the password on the first connect;
 `ble` on the console shows it. The app's hint says the default is the last six
 digits of the EID, the convention of Linksfield cards. That does not hold here:
 this card's default comes from the chip ID, because the SGP.26 EID is public.
@@ -233,7 +234,7 @@ under Settings → Mobile Service → (the line) → SIM Applications. On Androi
 is the "SIM Toolkit" app.
 
 ```
-ESP32 eUICC
+freeEUICC-HW
   Switch profile       the installed profiles, "* " marks the enabled one;
                        choosing another enables it, then REFRESH resets the card
     No profile         disables the enabled profile; the dummy profile follows
@@ -249,7 +250,7 @@ ESP32 eUICC
                        most 4) or off (at least one stays); a protocol without
                        a password is turned on with a warning
   Debug                only with CONFIG_EUICC_STK_DEBUG_MENU (trace.md)
-    Version            the build: the commits of esp32-euicc, freeEUICC and rjcvm
+    Version            the build: the commits of freeEUICC-HW, freeEUICC and rjcvm
                        ("-dirty": built with changes), as the console's `version`
     Card speed: 12.9 kbit/s, T=0  the SIM contacts' bit rate and protocol (T=0 or
                        T=1); chosen: F and D, the phone's clock, and the fastest the
@@ -337,7 +338,7 @@ ESP32 eUICC
   "Bluetooth":
 
   ```
-  ESP32 eUICC
+  freeEUICC-HW
     Switch profile
     <profile name>       the toolkit applets' entries, in Menu Entries' list order
     Bluetooth

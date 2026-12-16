@@ -3,7 +3,7 @@
 //! [`freeeuicc::extension::Extension::set_up_menu`]).
 //!
 //! ```text
-//!   <title>               Config::menu_title (the ESP32 firmware's: "ESP32 eUICC")
+//!   <title>               Config::menu_title (the ESP32 firmware's: "freeEUICC-HW")
 //!     Switch profile      SELECT ITEM of the installed profiles and "No profile";
 //!                         the choice is enabled (or the enabled profile is
 //!                         disabled: the dummy profile follows) and the phone is

@@ -126,7 +126,7 @@ def main():
             out = t.console('ble')
             line = [l for l in out if l.startswith('password ')][0]
             assert 'chip' in line and out[-1] == 'OK', out
-            assert [l for l in out if l.startswith('name ')][0].startswith('name BLE-eSIM-ESP32-1A2B3C'), out
+            assert [l for l in out if l.startswith('name ')][0].startswith('name BLE-eSIM-freeEUICC-1A2B'), out
             return t, line.split()[1]
         t, pw = default_pw('00112233445566778899AABBCCDDEEFF')
         t2, pw2 = default_pw('FF112233445566778899AABBCCDDEEFF')

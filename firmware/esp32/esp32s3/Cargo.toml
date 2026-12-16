@@ -1,5 +1,5 @@
 [package]
-name = "esp32-euicc-fw"
+name = "freeEUICC-HW"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.86"
@@ -9,7 +9,7 @@ description = "ESP32-S3 firmware of the eUICC: freeEUICC and the board's shim wi
 build = "../build.rs"
 
 [[bin]]
-name = "esp32-euicc-fw"
+name = "freeEUICC-HW"
 path = "../src/main.rs"
 harness = false
 

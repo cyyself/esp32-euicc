@@ -79,9 +79,10 @@ fn ble_address_suffix() -> String {
 }
 
 /// The SIM Toolkit menu's title.
-const MENU_TITLE: &str = "ESP32 eUICC";
-/// The board's word in the default BLE names ("BLE-eSIM-ESP32-" + 6 hex digits).
-const BLE_NAME_TAG: &str = "ESP32";
+const MENU_TITLE: &str = "freeEUICC-HW";
+/// The board's word in the default BLE names: "BLE-eSIM-freeEUICC-" + the
+/// address digits, cut at 23 characters (4 digits; ESTKme RED's 2).
+const BLE_NAME_TAG: &str = "freeEUICC";
 /// The SAS accreditation number in EUICCInfo2 (a test card's).
 const SAS_ACCREDITATION_NUMBER: &str = "ESP32-EUICC-TEST";
 

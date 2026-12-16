@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Provision the esp32-euicc card's identity over its serial console.
+"""Provision the freeEUICC-HW card's identity over its serial console.
 
 The identity is one to four credential sets (CI, EUM and eUICC certificate plus
 the eUICC private key, one curve per set).  The EID is the subject

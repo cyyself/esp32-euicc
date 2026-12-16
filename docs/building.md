@@ -30,7 +30,7 @@ The sources are shared (`firmware/esp32/src`, `firmware/esp32/build.rs`, the Kco
 cd firmware/esp32/esp32s3   # or firmware/esp32/esp32c6
 . ../env.sh              # ESP-IDF's GCC first in PATH, LIBCLANG_PATH, the partition table
 cargo build --release    # options: CONFIG_EUICC_... in the sdkconfig.defaults files (see below)
-../mkimage.sh            # target/<Rust target>/release: esp32-euicc-fw.bin (+ flash.bin for QEMU)
+../mkimage.sh            # target/<Rust target>/release: freeEUICC-HW.bin (+ flash.bin for QEMU)
 ```
 
 * **env.sh** sources ESP-IDF's `export.sh` and sets `LIBCLANG_PATH` (bindgen) to
@@ -99,7 +99,7 @@ own USB port) and every board gets its own identity.
 ```sh
 tools/flash_euicc.py -p /dev/ttyUSB0           # an ESP32-S3; an ESP32-C6: --chip esp32c6
 #   EID           89049032…  (random, of this board)
-#   BLE           BLE-eSIM-ESP32-86855A (BLE-eSIM)
+#   BLE           BLE-eSIM-freeEUICC-8685 (BLE-eSIM)
 #   BLE password  85363647
 ```
 
@@ -117,8 +117,8 @@ in `~/.esp32-euicc/boards/<EID>.json`.
   `tools/euicc_prov.py pki-init`), `--build DIR` (the images from another build
   directory), `-b 115200` (a USB-UART that drops data at the default 460800).
 * **Updating** a board's firmware: flash only the app, `esptool.py write_flash 0x10000
-  firmware/esp32/esp32s3/target/xtensa-esp32s3-espidf/release/esp32-euicc-fw.bin` (ESP32-C6:
-  `firmware/esp32/esp32c6/target/riscv32imac-esp-espidf/release/esp32-euicc-fw.bin`; nothing erased).
+  firmware/esp32/esp32s3/target/xtensa-esp32s3-espidf/release/freeEUICC-HW.bin` (ESP32-C6:
+  `firmware/esp32/esp32c6/target/riscv32imac-esp-espidf/release/freeEUICC-HW.bin`; nothing erased).
   A board flashed with the standard layout keeps it: there an app of more than
   1984 KB (a Wi-Fi build) would overwrite the card data at 0x200000, so move the
   board to the large-app layout once with `tools/flash_euicc.py --keep-data`.

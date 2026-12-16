@@ -1,4 +1,4 @@
-# Java Card in esp32-euicc
+# Java Card in freeEUICC-HW
 
 The Java Card runtime, [rjcvm](../freeEUICC/rjcvm/README.md), is part of the
 card, freeEUICC (its `rjcvm/` submodule: `git submodule update --init

@@ -131,7 +131,7 @@ needs to change.
   the connector labelled "USB" on the DevKitC-1) is the console and the
   flashing port (USB Serial/JTAG). The card also runs from a charger or power
   bank, without a USB host: the console's output is then dropped.
-* BLE needs nothing external. The card advertises `BLE-eSIM-ESP32-xxxxxx` (or
+* BLE needs nothing external. The card advertises `BLE-eSIM-freeEUICC-xxxx` (or
   `9eSIMxxxxxx` with the 9eSIM protocol) while powered, whether or not a
   terminal is attached. `ble` on the console shows the name and password.
   `ble off` (or the phone's SIM Toolkit menu) stops advertising. The transmit

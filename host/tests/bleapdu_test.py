@@ -53,9 +53,9 @@ def test_settings(shell, state):
     ok(link, 'ble protocol linklan,estkred,beesim,9esim')
     s = settings(link)
     assert s['protocol'] == 'linklan,estkred,beesim,9esim', s
-    assert s['name'].startswith('BLE-eSIM-ESP32-1A2B3C'), s          # the primary's
-    assert s['estkred.name'].startswith('ESTKme RED ESP32-1A2B3C'), s
-    assert s['beesim.name'].startswith('BeeSIM-ESP32-1A2B3C'), s
+    assert s['name'].startswith('BLE-eSIM-freeEUICC-1A2B '), s          # the primary's
+    assert s['estkred.name'].startswith('ESTKme RED freeEUICC-1A '), s
+    assert s['beesim.name'].startswith('BeeSIM-freeEUICC-1A2B3C '), s
     assert s['estkred.password'].startswith('none'), s
     assert s['9esim.password'].startswith('C3B2A1'), s
     # the 9eSIM default password follows the name, as NekokoLPA2 derives it (last 6 reversed)

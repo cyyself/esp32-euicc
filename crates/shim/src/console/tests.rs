@@ -15,7 +15,7 @@ fn version() {
     crate::testing::erase_all();
     let mut e = crate::testing::boot(crate::StkMenu::PROFILES, true);
     let v = crate::board::BoardCard::console_command(&mut *e, "version", CONSOLE_MAX).unwrap();
-    assert!(v.starts_with("version esp32-euicc ") && v.contains(", freeEUICC ") && v.ends_with('\n'), "{v}");
+    assert!(v.starts_with("version freeEUICC-HW ") && v.contains(", freeEUICC ") && v.ends_with('\n'), "{v}");
     assert_eq!(v.contains(", rjcvm "), crate::HAS_JAVACARD);
     crate::testing::erase_all();
 }

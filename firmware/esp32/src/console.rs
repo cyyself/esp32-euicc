@@ -57,7 +57,7 @@ ble                     the Bluetooth settings; ble on|off, ble txpower <dBm>|-,
 stk [on|off]            the board's SIM Toolkit menu (off: the profile's applets' menu)
 aram [<sha1>,...|*|community|-]  the ARA-M rules (which Android apps may use the eUICC);
                         aram on|off (off: a standard eUICC, with stk off)
-version                 the build: the commits of esp32-euicc, freeEUICC and rjcvm
+version                 the build: the commits of freeEUICC-HW, freeEUICC and rjcvm
 prov begin|put|keygen|commit|abort|default  the identity (tools/euicc_prov.py)
 factory-reset           delete the profiles, notifications and settings, the trace's and
                         Wi-Fi's too (not the identity)

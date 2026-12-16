@@ -310,7 +310,7 @@ fn debug_menu() {
         assert_eq!(r.sw.sw1(), 0x91, "the version");
         x(&mut e, "8012000000").data
     };
-    assert!(has(&shown, "esp32-euicc ") && has(&shown, "freeEUICC "), "{}", hex::encode(&shown));
+    assert!(has(&shown, "freeEUICC-HW ") && has(&shown, "freeEUICC "), "{}", hex::encode(&shown));
     answer(&mut e, &shown, None);
     let _t = with_trace(TraceState::default());
     let found = alloc::vec![

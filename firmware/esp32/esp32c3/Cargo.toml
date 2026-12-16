@@ -1,5 +1,5 @@
 [package]
-name = "esp32-euicc-fw"
+name = "freeEUICC-HW"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.86"
@@ -9,7 +9,7 @@ description = "The RISC-V firmware of the eUICC for QEMU: Espressif's QEMU emula
 build = "../build.rs"
 
 [[bin]]
-name = "esp32-euicc-fw"
+name = "freeEUICC-HW"
 path = "../src/main.rs"
 harness = false
 

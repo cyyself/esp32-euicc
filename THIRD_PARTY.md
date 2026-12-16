@@ -1,6 +1,6 @@
 # Third-party material
 
-The MIT license of esp32-euicc (LICENSE) does not cover the following; it is
+The MIT license of freeEUICC-HW (LICENSE) does not cover the following; it is
 under its owners' terms:
 
 * the GSMA SGP.26 test certificates and keys (`certs/sgp26-v3.0`: the SGP.26 v3.0

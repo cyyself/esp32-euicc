@@ -1,4 +1,6 @@
-# esp32-euicc
+# freeEUICC-HW
+
+(This project was named esp32-euicc before.)
 
 Firmware that turns an ESP32-S3 or ESP32-C6 into a **test eUICC** (GSMA SGP.22 v2.2.2).
 Wire it to the SIM contacts of a phone, modem or card reader and it behaves like
@@ -6,7 +8,7 @@ an eSIM: an LPA ([lpac], a phone's LPA, [NekokoLPA2], …) downloads profiles fr
 an SM-DP+ and enables, disables and deletes them, and the enabled profile works
 as a normal UICC with USIM and ISIM.
 
-![An ESP32-S3 board wired to a SIM adapter, with NekokoLPA2 on a phone managing it over Bluetooth LE](docs/images/esp32-euicc-nekokolpa2.jpg)
+![An ESP32-S3 board wired to a SIM adapter, with NekokoLPA2 on a phone managing it over Bluetooth LE](docs/images/freeEUICC-HW-nekokolpa2.jpg)
 
 It carries the public **GSMA SGP.26 test certificates** (NIST P-256 and
 brainpoolP256r1), or an identity you provision.
@@ -59,7 +61,7 @@ shared sources in `firmware/esp32/src`:
 
 ```sh
 cd firmware/esp32/esp32s3 && . ../env.sh       # or firmware/esp32/esp32c6
-cargo build --release && ../mkimage.sh         # target/xtensa-esp32s3-espidf/release/esp32-euicc-fw.bin
+cargo build --release && ../mkimage.sh         # target/xtensa-esp32s3-espidf/release/freeEUICC-HW.bin
 cd ../../.. && tools/flash_euicc.py -p /dev/ttyUSB0   # (--chip esp32c6) erases the card, flashes, gives the board its own EID (SGP.26 test EUM) and BLE password
 ```
 
@@ -85,7 +87,7 @@ For a test eSIM with your own subscriber data, the demo page of [freersp](https:
 
 On Linux, libccid needs the board's VID/PID once (ESP32-S3)
 ([docs/usage.md](docs/usage.md#over-usb-built-in-ccid-reader)). Over Bluetooth,
-NekokoLPA2 finds the card as `BLE-eSIM-ESP32-…`; `ble` on the console shows the
+NekokoLPA2 finds the card as `BLE-eSIM-freeEUICC-…`; `ble` on the console shows the
 password.
 
 ## Documentation
@@ -123,7 +125,7 @@ The C implementation this was ported from is on branch `legacy-c`.
 ## Related Projects
 
 - [Carrier Lab](https://3gpp.cyyself.name/): a guide to building your own
-  cellular network, with an eSIM from esp32-euicc and freersp
+  cellular network, with an eSIM from freeEUICC-HW and freersp
 - [Easy IMS](https://github.com/cyyself/easyims)
 - [Easy ePDG DNS](https://github.com/cyyself/easyepdg-dns)
 - [freersp](https://github.com/cyyself/freersp)

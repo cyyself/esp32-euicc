@@ -101,7 +101,7 @@ def menu_start(card):
     card.reset()
     sw = terminal_profile(card)
     c = fetch(card, sw)
-    assert c.type == 0x25 and c.title() == 'ESP32 eUICC', c.tlvs
+    assert c.type == 0x25 and c.title() == 'freeEUICC-HW', c.tlvs
     assert terminal_response(card, c) == 0x9000
     return c
 
@@ -430,7 +430,7 @@ def main():
         assert t.get(0x10) == b'\x02', t.tlvs                        # the primary
         terminal_response(card, t, 0x10)                             # back
         x = choose(4)
-        assert x.startswith('ESTKme RED on, as ESTKme RED ESP32-') and 'no password' in x, x
+        assert x.startswith('ESTKme RED on, as ESTKme RED freeEUICC-') and 'no password' in x, x
         assert ble_state(card)['protocol'] == 'linklan,estkred', ble_state(card)
         x = choose(1)
         assert x.startswith('9eSIM on, as 9eSIM') and 'no password' not in x, x

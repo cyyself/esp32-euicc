@@ -1,7 +1,8 @@
 # The build options of the firmware (firmware/esp32/src/config.rs reads them).  Every
 # option that has a value is always defined: config.rs reads it as a constant.
-# Set them in firmware/esp32/sdkconfig.defaults (every chip) or firmware/esp32/<chip>/sdkconfig.defaults
-# (CONFIG_EUICC_...=), or with firmware/esp32/menuconfig.sh <chip> (it writes the changes there).
+# Set them in firmware/esp32/sdkconfig.defaults (every chip) or
+# firmware/esp32/<chip>/sdkconfig.defaults (CONFIG_EUICC_...=), or with
+# firmware/esp32/menuconfig.sh <chip> (it writes the changes there).
 # Defaults that differ by chip are marked "if IDF_TARGET_...".
 menu "ESP32 eUICC"
 
@@ -146,19 +147,20 @@ menu "ESP32 eUICC"
             ("ble protocol linklan,9esim,...": up to 4, the first keeps the
             board's public address).
 
-            BLE-eSIM: advertised as "BLE-eSIM-ESP32-" + 6 hex digits of the BT
-            address, which NekokoLPA2 lists.  Default password: 6 digits
-            derived from the chip's eFuse unique ID, shown by "ble" on the
-            console.  Sessions are encrypted (AES-CCM).
+            BLE-eSIM: advertised as "BLE-eSIM-freeEUICC-" + 4 of the 6 hex
+            digits of the BT address (a name has 23 characters at most),
+            which NekokoLPA2 lists.  Default password: 6 digits derived from
+            the chip's eFuse unique ID, shown by "ble" on the console.
+            Sessions are encrypted (AES-CCM).
 
             9eSIM: advertised as "9eSIM" + 6 hex digits of the BT address, the
             only form NekokoLPA2 lists (and the only 9eSIM name "ble name"
             takes).  Default password: the 6 digits reversed.  No encryption.
 
-            ESTKme, ESTKme RED, BeeSIM: "ESTKme-ESP32-", "ESTKme RED ESP32-",
-            "BeeSIM-ESP32-" + 6 hex digits.  These protocols have no password
-            and no encryption: anyone in range can manage the eUICC while one
-            is advertised.
+            ESTKme, ESTKme RED, BeeSIM: "ESTKme-freeEUICC-", "ESTKme RED
+            freeEUICC-", "BeeSIM-freeEUICC-" + 6 hex digits (2 for ESTKme
+            RED).  These protocols have no password and no encryption: anyone
+            in range can manage the eUICC while one is advertised.
 
         config EUICC_BLE_PROTO_LINKLAN
             bool "BLE-eSIM (Linklan)"
@@ -230,7 +232,7 @@ menu "ESP32 eUICC"
             - a virtual eUICC, the eUICC core running on a computer
               (tools/vpcd_server.py --virtual): a change of the core is tried
               with a phone without flashing the board;
-            - another esp32-euicc, which lends its eUICC ("vpcd serve");
+            - another freeEUICC-HW board, which lends its eUICC ("vpcd serve");
             - another ISO 7816 chip in a computer's card reader
               (tools/vpcd_server.py --reader).
             The board can lend its own eUICC to another board the same way.

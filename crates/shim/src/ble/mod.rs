@@ -9,19 +9,21 @@
 //! "ble name" / "ble password" without a protocol apply to it.
 //!
 //! ```text
-//!   protocol   default name                password
-//!   9esim      "9eSIM" + 6 hex             the 6 digits reversed (the 9eSIM
-//!                                          convention, which NekokoLPA2 derives
-//!                                          from the name: not secret)
-//!   linklan    "BLE-eSIM-ESP32-" + 6 hex   6 decimal digits derived from the
-//!                                          chip's unique ID (never transmitted),
-//!                                          shown on the serial console
-//!   estk       "ESTKme-ESP32-" + 6 hex     none: the protocol has no
-//!   estkred    "ESTKme RED ESP32-" + 6 hex  authentication and no encryption
-//!   beesim     "BeeSIM-ESP32-" + 6 hex
+//!   protocol   default name                  password
+//!   9esim      "9eSIM" + 6 hex               the 6 digits reversed (the 9eSIM
+//!                                            convention, which NekokoLPA2 derives
+//!                                            from the name: not secret)
+//!   linklan    "BLE-eSIM-" tag "-" + 6 hex   6 decimal digits derived from the
+//!                                            chip's unique ID (never transmitted),
+//!                                            shown on the serial console
+//!   estk       "ESTKme-" tag "-" + 6 hex     none: the protocol has no
+//!   estkred    "ESTKme RED " tag "-" + 6 hex  authentication and no encryption
+//!   beesim     "BeeSIM-" tag "-" + 6 hex
 //! ```
 //!
-//! (6 hex digits of the BT address.)  The names are what NekokoLPA2 recognises
+//! (6 hex digits of the BT address; tag: the board's word,
+//! [`crate::Config`]`::ble_name_tag`, without its "-" if empty; a name is cut at
+//! [`NAME_MAX`] characters.)  The names are what NekokoLPA2 recognises
 //! each protocol by: "9eSIM" + 6 hex digits (`^9eSIM[0-9a-f]{6}$`, case
 //! insensitive: the only 9eSIM names it lists, so the only ones the card
 //! takes), "BLE-eSIM", "ESTKme", "ESTKme RED", "BeeSIM".
@@ -968,8 +970,7 @@ pub(crate) mod tests {
     /// the tests share the platform's storage ("ble")
     pub(crate) static LOCK: Mutex<()> = Mutex::new(());
 
-    /// A store with the ESP32 firmware's tag in the default names (the
-    /// vectors' names).
+    /// A store with the tag the vectors were recorded with ("BLE-eSIM-ESP32-...").
     fn store() -> SettingsStore {
         let mut s = SettingsStore::default();
         s.set_name_tag("ESP32");
