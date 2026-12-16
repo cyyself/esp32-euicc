@@ -1,9 +1,9 @@
 //! Hands ESP-IDF's build results (linker arguments, the cfgs of the sdkconfig)
 //! from esp-idf-sys to the firmware's build, and declares the cfgs the
-//! firmware reads.  Shared by the chip folders (firmware/<chip>/Cargo.toml).
+//! firmware reads.  Shared by the chip folders (firmware/esp32/<chip>/Cargo.toml).
 
 /// The cfgs esp-idf-sys sets that the firmware reads: the "ESP32 eUICC"
-/// Kconfig booleans (firmware/src/config.rs), the ESP-IDF version, and the
+/// Kconfig booleans (firmware/esp32/src/config.rs), the ESP-IDF version, and the
 /// chip's capabilities.
 const CFGS: &[&str] = &[
     "esp_idf_euicc_t1",

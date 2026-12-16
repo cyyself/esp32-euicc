@@ -120,7 +120,7 @@ def main():
             efuse_src = os.path.join(os.path.dirname(os.path.abspath(args.qemu)), 'qemu_efuse.bin')
             if os.path.exists(efuse_src):
                 shutil.copy(efuse_src, efuse)
-            else:   # firmware/mkimage.sh makes no eFuse image: a blank one
+            else:   # firmware/esp32/mkimage.sh makes no eFuse image: a blank one
                 with open(efuse, 'wb') as f:
                     f.write(bytes(1024))
             card = QemuCard(flash, efuse)

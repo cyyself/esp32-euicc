@@ -1,12 +1,12 @@
 #!/bin/sh
 # ESP-IDF's menuconfig (a text UI like the Linux kernel's) for a chip folder, in the
 # env.sh environment, after a `cargo build --release` there:
-#   firmware/menuconfig.sh <chip>     chip: esp32s3, esp32c6, esp32c3; in a chip folder: ../menuconfig.sh
+#   firmware/esp32/menuconfig.sh <chip>     chip: esp32s3, esp32c6, esp32c3; in a chip folder: ../menuconfig.sh
 # The firmware's own options are the top-level menu "ESP32 eUICC".
 #
 # esp-idf-sys makes its sdkconfig afresh from the sdkconfig.defaults files whenever it
 # configures ESP-IDF, so a change made only in its build directory would not last: the
-# options you change are written into firmware/<chip>/sdkconfig.defaults (their lines
+# options you change are written into firmware/esp32/<chip>/sdkconfig.defaults (their lines
 # there replaced, others added at the end), and the next `cargo build --release` uses
 # them.  What changed is found by ESP-IDF's minimal configuration (save-defconfig:
 # the options not at their Kconfig default) before and after, so an option that only
@@ -53,7 +53,7 @@ import sys
 
 min_before_path, min_after_path, after_path, defaults_path = sys.argv[1:5]
 LINE = re.compile(r'^(?:(CONFIG_\w+)=(.*)|# (CONFIG_\w+) is not set)$')
-HEADER = '# set with firmware/menuconfig.sh'
+HEADER = '# set with firmware/esp32/menuconfig.sh'
 
 
 def load(path):

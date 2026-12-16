@@ -27,7 +27,7 @@ crates/shim/           the board's card on freeEUICC (Rust, no_std + alloc)
                        relay, contacts speed); crypto.rs: what BLE and the console need
   testdata/            the board's vectors recorded from the C implementation (README.md)
 crates/shim-host/      the board's card as libshim_host.so (C ABI) for the Python tests
-firmware/              the firmware (esp-idf-svc), sources shared by the chips (src/, build.rs):
+firmware/esp32/        the ESP32 firmware (esp-idf-svc), sources shared by the chips (src/, build.rs):
                        ISO 7816 driver (iso7816.rs), the card task (card.rs), NVS platform,
                        console, TinyUSB CCID (usb_ccid.rs; usb_ccid_none.rs without USB OTG),
                        NimBLE GATT server (ble.rs), the APDU trace (trace.rs; wifi_trace.rs
@@ -45,8 +45,8 @@ firmware/              the firmware (esp-idf-svc), sources shared by the chips (
   esp32c3/             the RISC-V build for QEMU (Espressif's QEMU has no ESP32-C6)
   env.sh mkimage.sh    the build environment; the flash images of a chip folder;
   menuconfig.sh        ESP-IDF's menuconfig, the changes kept in <chip>/sdkconfig.defaults
-partitions-large-app.csv  the default partition table (CONFIG_EUICC_LAYOUT_LARGE_APP)
-partitions.csv         the standard (older) one; firmware/env.sh hands it to ESP-IDF
+  partitions-large-app.csv  the default partition table (CONFIG_EUICC_LAYOUT_LARGE_APP)
+  partitions.csv       the standard (older) one; env.sh hands it to ESP-IDF
 host/                  Python around the core: pyeuicc.py (ctypes binding, port layer),
                        euicc_shell.py, ccid_twin.py, nble_shell.py, tests/
 certs/sgp26-v3.0/      GSMA SGP.26 v3.0 (Variant O) eUICC/EUM/CI test files
@@ -102,7 +102,7 @@ data). Here also:
   ([testing.md](testing.md#regenerating-generated-sources)).
 * **Formatting**: rustfmt with the repository's `rustfmt.toml` (120 columns,
   `use_small_heuristics = "Max"`, stable options only). `cargo +stable fmt` at the
-  root formats the crates, `cargo fmt` in a chip folder (`firmware/esp32s3`) the
+  root formats the crates, `cargo fmt` in a chip folder (`firmware/esp32/esp32s3`) the
   shared firmware sources; `--check` before a commit.
 
 ## Firmware stacks
@@ -124,4 +124,4 @@ own frame is 6.4 KB, loading the Java Card state 7.3 KB (struct resets are
 built on the stack, then copied), ECDSA verify and SUCI about 3.8 KB each. The
 frame size of a function is the `entry a1, N` at its start in
 `xtensa-esp32s3-elf-objdump -d` of the ELF. Tasks get their FreeRTOS names
-through `spawn_task` (`firmware/src/idf/rtos.rs`).
+through `spawn_task` (`firmware/esp32/src/idf/rtos.rs`).

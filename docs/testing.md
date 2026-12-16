@@ -208,7 +208,7 @@ tools/lpac_bridge.py --ccid host/ccid_twin.py --state /tmp/euicc --lpac lpac-bui
   tests with the runtime) passes on both curves. The `qemu` cargo feature turns USB and BLE off,
   because QEMU emulates neither.
 * **RISC-V (2026-12-04, ESP-IDF 6.1.1):** the same suite passes on both curves with the
-  ESP32-C3 build (`firmware/esp32c3`, the RISC-V stand-in for the ESP32-C6), and again
+  ESP32-C3 build (`firmware/esp32/esp32c3`, the RISC-V stand-in for the ESP32-C6), and again
   with the ESP32-S3 build from its own folder. The ESP32-C6 build compiles and links;
   it has not run on a board yet.
 
@@ -272,15 +272,15 @@ The firmware image runs in Espressif's QEMU (`python ~/esp-idf-v6.1/tools/idf_to
 install qemu-xtensa qemu-riscv32`; Debian's qemu-system-xtensa / -riscv32 have no ESP32
 machines). It emulates the ESP32-S3 and, of the RISC-V chips, only the ESP32-C3:
 there is no ESP32-C6 machine. So the RISC-V firmware runs in QEMU as the ESP32-C3
-build of `firmware/esp32c3` (the same sources as the C6, the ESP32-C3's ESP-IDF;
+build of `firmware/esp32/esp32c3` (the same sources as the C6, the ESP32-C3's ESP-IDF;
 QEMU-only: it has no PCNT, and its build uses a fixed CLK frequency):
 
 ```sh
-cd firmware/esp32s3 && . ../env.sh                       # RISC-V: firmware/esp32c3
+cd firmware/esp32/esp32s3 && . ../env.sh                 # RISC-V: firmware/esp32/esp32c3
 cargo build --release --features qemu && ../mkimage.sh   # target/<Rust target>/release/flash.bin
-cd ../..
-python3 host/tests/rsp_e2e.py host/euicc_shell.py host/testdata --qemu firmware/esp32s3/target/xtensa-esp32s3-espidf/release/flash.bin
-python3 host/tests/rsp_e2e.py host/euicc_shell.py host/testdata --qemu firmware/esp32c3/target/riscv32imc-esp-espidf/release/flash.bin
+cd ../../..
+python3 host/tests/rsp_e2e.py host/euicc_shell.py host/testdata --qemu firmware/esp32/esp32s3/target/xtensa-esp32s3-espidf/release/flash.bin
+python3 host/tests/rsp_e2e.py host/euicc_shell.py host/testdata --qemu firmware/esp32/esp32c3/target/riscv32imc-esp-espidf/release/flash.bin
 python3 host/tests/smdpp_interop.py - --url http://127.0.0.1:8000 --qemu <flash.bin>
 ```
 
@@ -295,7 +295,7 @@ the same flash image. It passes on both curves. The tests run on a copy of the
 image. To run the firmware by hand, with the console on stdio:
 
 ```sh
-cd firmware/esp32s3/target/xtensa-esp32s3-espidf/release
+cd firmware/esp32/esp32s3/target/xtensa-esp32s3-espidf/release
 cp flash.bin run.bin && head -c 1024 /dev/zero > efuse.bin    # flash.bin stays pristine for the tests
 QEMU=$(ls -d ~/.espressif/tools/qemu-xtensa/*/qemu/bin/qemu-system-xtensa | tail -1)
 $QEMU -M esp32s3 -m 32M -drive file=run.bin,if=mtd,format=raw \

@@ -234,7 +234,7 @@ def qemu_chip(flash):
     chip_id = int.from_bytes(header[12:14], 'little')
     if chip_id == ESP_CHIP_C6:
         raise RuntimeError("Espressif's QEMU has no ESP32-C6 machine: run the RISC-V firmware as an "
-                           'ESP32-C3 build (firmware/esp32c3, cargo build --release --features qemu)')
+                           'ESP32-C3 build (firmware/esp32/esp32c3, cargo build --release --features qemu)')
     if chip_id not in QEMU_CHIPS:
         raise RuntimeError('%s: chip ID %d, which QEMU does not emulate' % (flash, chip_id))
     machine, prog, env, extra = QEMU_CHIPS[chip_id]

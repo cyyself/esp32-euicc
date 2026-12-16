@@ -9,7 +9,7 @@ export LIBCLANG_PATH="$(ls -d ~/.rustup/toolchains/esp/xtensa-esp32-elf-clang/es
 # read by every chip folder: <chip>/Cargo.toml, esp_idf_sdkconfig_defaults)
 _fw="$(cd "$(dirname "${BASH_SOURCE[0]:-${(%):-%x}}")" && pwd)"
 mkdir -p "$_fw/target"
-printf 'CONFIG_PARTITION_TABLE_CUSTOM=y\nCONFIG_PARTITION_TABLE_CUSTOM_FILENAME="%s/../partitions.csv"\nCONFIG_PARTITION_TABLE_FILENAME="%s/../partitions.csv"\n' "$_fw" "$_fw" > "$_fw/target/sdkconfig.partitions"
+printf 'CONFIG_PARTITION_TABLE_CUSTOM=y\nCONFIG_PARTITION_TABLE_CUSTOM_FILENAME="%s/partitions.csv"\nCONFIG_PARTITION_TABLE_FILENAME="%s/partitions.csv"\n' "$_fw" "$_fw" > "$_fw/target/sdkconfig.partitions"
 # the chip folders name their sdkconfig files (an older env.sh set this for the ESP32-S3)
 unset ESP_IDF_SDKCONFIG_DEFAULTS
 unset _fw

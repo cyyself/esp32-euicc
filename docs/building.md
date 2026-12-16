@@ -17,17 +17,17 @@ runtime): clone with `git clone --recursive`, or after a clone or a pull run
 `git submodule update --init --recursive`. Without rjcvm the card builds without
 applets.
 
-The sources are shared (`firmware/src`, `firmware/build.rs`, the Kconfig component in
-`firmware/components`); each chip has a folder with its Cargo project:
+The sources are shared (`firmware/esp32/src`, `firmware/esp32/build.rs`, the Kconfig component in
+`firmware/esp32/components`); each chip has a folder with its Cargo project:
 
 | Folder | Chip | Rust target | |
 |---|---|---|---|
-| `firmware/esp32s3` | ESP32-S3 | `xtensa-esp32s3-espidf` | USB CCID (TinyUSB), PSRAM |
-| `firmware/esp32c6` | ESP32-C6 | `riscv32imac-esp-espidf` | |
-| `firmware/esp32c3` | ESP32-C3 | `riscv32imc-esp-espidf` | QEMU only ([testing.md](testing.md#the-firmware-in-qemu)) |
+| `firmware/esp32/esp32s3` | ESP32-S3 | `xtensa-esp32s3-espidf` | USB CCID (TinyUSB), PSRAM |
+| `firmware/esp32/esp32c6` | ESP32-C6 | `riscv32imac-esp-espidf` | |
+| `firmware/esp32/esp32c3` | ESP32-C3 | `riscv32imc-esp-espidf` | QEMU only ([testing.md](testing.md#the-firmware-in-qemu)) |
 
 ```sh
-cd firmware/esp32s3      # or firmware/esp32c6
+cd firmware/esp32/esp32s3   # or firmware/esp32/esp32c6
 . ../env.sh              # ESP-IDF's GCC first in PATH, LIBCLANG_PATH, the partition table
 cargo build --release    # options: CONFIG_EUICC_... in the sdkconfig.defaults files (see below)
 ../mkimage.sh            # target/<Rust target>/release: esp32-euicc-fw.bin (+ flash.bin for QEMU)
@@ -39,8 +39,8 @@ cargo build --release    # options: CONFIG_EUICC_... in the sdkconfig.defaults f
   `cargo clean --release -p esp-idf-sys` once (CMake keeps the old compiler's path).
   esp-idf-sys builds ESP-IDF itself; on the ESP32-S3 `esp_tinyusb` is an extra
   component (bindings: `sys::tinyusb`).
-* **sdkconfig:** `firmware/sdkconfig.defaults` has the options of every chip,
-  `firmware/<chip>/sdkconfig.defaults` the chip's own (CPU, PSRAM, BLE controller),
+* **sdkconfig:** `firmware/esp32/sdkconfig.defaults` has the options of every chip,
+  `firmware/esp32/<chip>/sdkconfig.defaults` the chip's own (CPU, PSRAM, BLE controller),
   read after it (`esp_idf_sdkconfig_defaults` in the chip's `Cargo.toml`).
 * **C library:** `sdkconfig.defaults` keeps newlib (`CONFIG_LIBC_NEWLIB`): ESP-IDF 6
   defaults to picolibc, whose constants the `libc` crate in the Rust toolchain's std
@@ -50,24 +50,24 @@ cargo build --release    # options: CONFIG_EUICC_... in the sdkconfig.defaults f
   3008 KB at 0x10000, the "euicc" NVS partition 1 MB at 0x300000; the Wi-Fi trace
   needs it), and the standard `partitions.csv` (app 1984 KB, "euicc" at 0x200000) of
   the boards flashed before. The firmware finds its partitions by name, so only the
-  table differs: `firmware/mkimage.sh` writes the build's (and refuses an app larger
+  table differs: `firmware/esp32/mkimage.sh` writes the build's (and refuses an app larger
   than its slot), and `tools/flash_euicc.py --keep-data` moves the card data of a
   board that changes layout (and erases its old place; without `--keep-data` the old
   place is erased too). ESP-IDF's own table build uses `partitions.csv` (env.sh
-  writes its absolute path into `firmware/target/sdkconfig.partitions`); the board
+  writes its absolute path into `firmware/esp32/target/sdkconfig.partitions`); the board
   never gets that one.
 
 ## Build options
 
 The build options are the Kconfig menu "ESP32 eUICC"
-(`firmware/components/euicc_config/Kconfig.projbuild`): SIM pins and UART, ATR TA1,
+(`firmware/esp32/components/euicc_config/Kconfig.projbuild`): SIM pins and UART, ATR TA1,
 T=1 and voltage class, USB CCID and its IDs, BLE and its default protocol and power,
 the SIM Toolkit menu (and its "Debug"), the dummy profile, the default SM-DP+ and root SM-DS addresses, ARA-M hashes, the self test at boot,
 the flash layout and the APDU trace over Wi-Fi ([trace.md](trace.md)), and
 `CONFIG_EUICC_PIN_COUNTER_FIRST` (off by default: when on, a PIN / PUK attempt is
 written to flash before the value is compared and restored when it matches, so a
 power cut can never give a wrong attempt back; one flash write per VERIFY).  Set them in
-`firmware/sdkconfig.defaults` (every chip) or `firmware/<chip>/sdkconfig.defaults`,
+`firmware/esp32/sdkconfig.defaults` (every chip) or `firmware/esp32/<chip>/sdkconfig.defaults`,
 e.g. `CONFIG_EUICC_CLASS_IND=0x06`, and rebuild; defaults that differ by chip (the
 pins, BLE power) are marked in the Kconfig file.
 
@@ -75,7 +75,7 @@ Or use ESP-IDF's menuconfig (a text UI like the Linux kernel's), after a build o
 the chip folder:
 
 ```sh
-cd firmware/esp32c6 && . ../env.sh
+cd firmware/esp32/esp32c6 && . ../env.sh
 cargo build --release
 ../menuconfig.sh                 # the menu "ESP32 eUICC" (top level); every ESP-IDF option too
 cargo build --release && ../mkimage.sh
@@ -83,11 +83,11 @@ cargo build --release && ../mkimage.sh
 
 esp-idf-sys makes its `sdkconfig` afresh from the `sdkconfig.defaults` files each
 time it configures ESP-IDF, so `menuconfig.sh` writes the options you change into
-`firmware/<chip>/sdkconfig.defaults` (where you can see and commit them), also an
+`firmware/esp32/<chip>/sdkconfig.defaults` (where you can see and commit them), also an
 option that only became visible during the session (the Wi-Fi trace, after choosing
-the large-app layout).  `firmware/src/config.rs` reads
+the large-app layout).  `firmware/esp32/src/config.rs` reads
 them (esp-idf-sys passes values as `CONFIG_EUICC_*` constants, booleans as
-`esp_idf_euicc_*` cfgs, declared in `firmware/build.rs`).  The `qemu` Cargo feature
+`esp_idf_euicc_*` cfgs, declared in `firmware/esp32/build.rs`).  The `qemu` Cargo feature
 switches USB and BLE off for QEMU.
 
 ## Flashing a board
@@ -117,8 +117,8 @@ in `~/.esp32-euicc/boards/<EID>.json`.
   `tools/euicc_prov.py pki-init`), `--build DIR` (the images from another build
   directory), `-b 115200` (a USB-UART that drops data at the default 460800).
 * **Updating** a board's firmware: flash only the app, `esptool.py write_flash 0x10000
-  firmware/esp32s3/target/xtensa-esp32s3-espidf/release/esp32-euicc-fw.bin` (ESP32-C6:
-  `firmware/esp32c6/target/riscv32imac-esp-espidf/release/esp32-euicc-fw.bin`; nothing erased).
+  firmware/esp32/esp32s3/target/xtensa-esp32s3-espidf/release/esp32-euicc-fw.bin` (ESP32-C6:
+  `firmware/esp32/esp32c6/target/riscv32imac-esp-espidf/release/esp32-euicc-fw.bin`; nothing erased).
   A board flashed with the standard layout keeps it: there an app of more than
   1984 KB (a Wi-Fi build) would overwrite the card data at 0x200000, so move the
   board to the large-app layout once with `tools/flash_euicc.py --keep-data`.
@@ -215,7 +215,7 @@ is 3.3 V only: never connect it directly to a 5 V (class A) reader.
 
 ## The ESP32-C6
 
-The ESP32-C6 build (`firmware/esp32c6`) runs the same card: SIM contacts, BLE
+The ESP32-C6 build (`firmware/esp32/esp32c6`) runs the same card: SIM contacts, BLE
 management, the console, Java Card applets. What differs from the ESP32-S3:
 
 * **No USB CCID reader:** the C6's USB port is a fixed USB Serial/JTAG device
@@ -230,9 +230,9 @@ management, the console, Java Card applets. What differs from the ESP32-S3:
 * **One core** at 160 MHz, 512 KB of RAM and no PSRAM: tasks the S3 pins to its
   second core run on the only one.
 * **The console** is on the C6's USB port (USB Serial/JTAG), not UART0
-  (`CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG` in `firmware/esp32c6/sdkconfig.defaults`):
+  (`CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG` in `firmware/esp32/esp32c6/sdkconfig.defaults`):
   the same port flashes the board.
 
 It is built and run in QEMU only as its RISC-V twin, the ESP32-C3 build
-(`firmware/esp32c3`): Espressif's QEMU has no ESP32-C6 machine. Check it on a
+(`firmware/esp32/esp32c3`): Espressif's QEMU has no ESP32-C6 machine. Check it on a
 board before relying on it ([testing.md](testing.md#the-firmware-in-qemu)).

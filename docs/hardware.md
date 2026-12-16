@@ -42,7 +42,7 @@ the adapter or start the phone. Resistors do **not** make a 5 V or 1.8 V termina
 safe or working (see the next section).
 
 Pins and the other build options are the Kconfig menu *ESP32 eUICC*: set them in
-`firmware/<chip>/sdkconfig.defaults` (`CONFIG_EUICC_IO_GPIO=...`) and rebuild. On the
+`firmware/esp32/<chip>/sdkconfig.defaults` (`CONFIG_EUICC_IO_GPIO=...`) and rebuild. On the
 ESP32-S3, modules with octal PSRAM (N16R8, N8R8) use GPIO33–37 for it, so do not move
 the SIM pins there. On the ESP32-C6 avoid the strapping pins (GPIO4, 5, 8, 9, 15),
 its USB pins (GPIO12/13: the console), UART0 (GPIO16/17: the ROM's boot messages) and the module's flash pins

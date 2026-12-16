@@ -1,7 +1,7 @@
 #!/bin/sh
 # Flash images of the Rust firmware of a chip folder (after `cargo build --release`
 # there, in the env.sh environment):
-#   firmware/mkimage.sh <chip>     chip: esp32s3, esp32c6, esp32c3 (QEMU); in a chip folder: ../mkimage.sh
+#   firmware/esp32/mkimage.sh <chip>     chip: esp32s3, esp32c6, esp32c3 (QEMU); in a chip folder: ../mkimage.sh
 # in <chip>/target/<rust target>/release:
 #   esp32-euicc-fw.bin   the app (for 0x10000: esptool write_flash 0x10000, or tools/flash_euicc.py)
 #   flash.bin            a 4 MB image for QEMU: bootloader, the board's partition table, app
@@ -25,9 +25,9 @@ if [ -z "$SDKCONFIG" ]; then
     exit 2
 fi
 if grep -q '^CONFIG_EUICC_LAYOUT_LARGE_APP=y' "$SDKCONFIG"; then
-    CSV="$FW/../partitions-large-app.csv"
+    CSV="$FW/partitions-large-app.csv"
 else
-    CSV="$FW/../partitions.csv"
+    CSV="$FW/partitions.csv"
 fi
 # esptool 5 (ESP-IDF 6) spells the options with dashes, esptool 4 (ESP-IDF 5) only with underscores
 if python -c 'import esptool, sys; sys.exit(int(esptool.__version__.split(".")[0]) < 5)'; then

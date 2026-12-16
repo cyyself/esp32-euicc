@@ -54,13 +54,13 @@ You need an ESP32-S3 (PSRAM optional) or an ESP32-C6, ESP-IDF v6.1 in
 (Xtensa and RISC-V). Read [docs/hardware.md](docs/hardware.md) before wiring
 anything: the ESP32 is 3.3 V only.
 
-Each chip has its folder under `firmware/` (`esp32s3`, `esp32c6`), with the
-shared sources in `firmware/src`:
+Each chip has its folder under `firmware/esp32/` (`esp32s3`, `esp32c6`), with the
+shared sources in `firmware/esp32/src`:
 
 ```sh
-cd firmware/esp32s3 && . ../env.sh             # or firmware/esp32c6
+cd firmware/esp32/esp32s3 && . ../env.sh       # or firmware/esp32/esp32c6
 cargo build --release && ../mkimage.sh         # target/xtensa-esp32s3-espidf/release/esp32-euicc-fw.bin
-cd ../.. && tools/flash_euicc.py -p /dev/ttyUSB0   # (--chip esp32c6) erases the card, flashes, gives the board its own EID (SGP.26 test EUM) and BLE password
+cd ../../.. && tools/flash_euicc.py -p /dev/ttyUSB0   # (--chip esp32c6) erases the card, flashes, gives the board its own EID (SGP.26 test EUM) and BLE password
 ```
 
 The EID is random and the board's own, under the SGP.26 test CI, so SGP.26 test
@@ -110,8 +110,8 @@ freeEUICC/           the standard eUICC (git submodule): UICC, USIM/ISIM, RSP, O
 crates/shim/         the board's card on it (Rust, no_std + alloc): the SIM Toolkit menu, ARA-M,
                      the dummy profile, BLE management, the console, T=0/T=1/CCID, the relay
 crates/shim-host/    the board's card as a C library for the Python tests
-firmware/            the firmware: ISO 7816 driver, NVS storage, USB CCID, BLE, console (src/);
-                     a folder per chip: esp32s3, esp32c6, esp32c3 (QEMU only)
+firmware/esp32/      the ESP32 firmware (ESP-IDF): ISO 7816 driver, NVS storage, USB CCID, BLE,
+                     console (src/); a folder per chip: esp32s3, esp32c6, esp32c3 (QEMU only)
 host/                Python around the core: shells, the CCID twin, the test suites
 tools/               provisioning, profile and certificate generators, lpac bridge, BLE clients
 certs/sgp26-v3.0/    the GSMA SGP.26 test certificates

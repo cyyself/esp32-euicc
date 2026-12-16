@@ -1,7 +1,7 @@
-# The build options of the firmware (firmware/src/config.rs reads them).  Every
+# The build options of the firmware (firmware/esp32/src/config.rs reads them).  Every
 # option that has a value is always defined: config.rs reads it as a constant.
-# Set them in firmware/sdkconfig.defaults (every chip) or firmware/<chip>/sdkconfig.defaults
-# (CONFIG_EUICC_...=), or with firmware/menuconfig.sh <chip> (it writes the changes there).
+# Set them in firmware/esp32/sdkconfig.defaults (every chip) or firmware/esp32/<chip>/sdkconfig.defaults
+# (CONFIG_EUICC_...=), or with firmware/esp32/menuconfig.sh <chip> (it writes the changes there).
 # Defaults that differ by chip are marked "if IDF_TARGET_...".
 menu "ESP32 eUICC"
 
@@ -190,7 +190,7 @@ menu "ESP32 eUICC"
         prompt "Flash layout"
         default EUICC_LAYOUT_LARGE_APP
         help
-            The partition table firmware/mkimage.sh and tools/flash_euicc.py
+            The partition table firmware/esp32/mkimage.sh and tools/flash_euicc.py
             give the board (4 MB of flash in both; the firmware finds its
             partitions by name, so only the table differs).  A board that
             changes layout keeps its card data: flash_euicc.py --keep-data

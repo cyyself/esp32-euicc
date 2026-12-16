@@ -91,16 +91,16 @@ Wi-Fi makes the app about 2.2 MB (ESP32-C6) or 2.0 MB (ESP32-S3), more than the
 standard layout's 1984 KB app slot, so it needs the large-app layout (the default).
 Most of the
 added code is Espressif's precompiled Wi-Fi libraries (about 265 KB), mbedTLS for
-WPA2/WPA3, lwIP and the WPA supplicant; `firmware/sdkconfig.defaults` already
+WPA2/WPA3, lwIP and the WPA supplicant; `firmware/esp32/sdkconfig.defaults` already
 leaves out what a station does not need (SoftAP, WPA2-Enterprise, OWE, IPv6).
 Add to
-`firmware/<chip>/sdkconfig.defaults`:
+`firmware/esp32/<chip>/sdkconfig.defaults`:
 
 ```
 CONFIG_EUICC_WIFI_TRACE=y
 ```
 
-then build, `firmware/mkimage.sh` (it takes `partitions-large-app.csv`), and
+then build, `firmware/esp32/mkimage.sh` (it takes `partitions-large-app.csv`), and
 flash with `tools/flash_euicc.py`: with `--keep-data` it moves the card data of
 a board that has the standard layout (from 0x200000 to 0x300000). Do not flash
 the app alone onto such a board: it would overwrite the card data.

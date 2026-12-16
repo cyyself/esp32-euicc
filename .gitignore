@@ -1,5 +1,5 @@
 euicc_state/
 __pycache__/
 /target/
-/firmware/target/
-/firmware/*/target/
+/firmware/esp32/target/
+/firmware/esp32/*/target/

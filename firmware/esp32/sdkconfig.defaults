@@ -1,6 +1,6 @@
-# The options of every chip.  firmware/<chip>/sdkconfig.defaults adds the chip's
+# The options of every chip.  firmware/esp32/<chip>/sdkconfig.defaults adds the chip's
 # own (CPU, PSRAM, Bluetooth controller) and may override these: it is read after
-# this file (firmware/<chip>/Cargo.toml, esp_idf_sdkconfig_defaults).
+# this file (firmware/esp32/<chip>/Cargo.toml, esp_idf_sdkconfig_defaults).
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
 
 CONFIG_FREERTOS_HZ=1000
@@ -26,7 +26,7 @@ CONFIG_BT_NIMBLE_ROLE_CENTRAL=n
 CONFIG_BT_NIMBLE_ROLE_OBSERVER=n
 CONFIG_BT_NIMBLE_ATT_PREFERRED_MTU=247
 CONFIG_BT_NIMBLE_SECURITY_ENABLE=n
-# the GAP / GATT callbacks of firmware/src/ble.rs run on the NimBLE host task: with
+# the GAP / GATT callbacks of firmware/esp32/src/ble.rs run on the NimBLE host task: with
 # the 4 KB default only 24 bytes stayed unused on the board (2026-11-26)
 CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE=8192
 # one advertising set per advertised BLE protocol (9eSIM, BLE-eSIM, ESTKme,

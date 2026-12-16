@@ -8,8 +8,8 @@ own identity.
 1. erases the eUICC state and the system NVS (not phy_init; --keep-data skips this),
    and the card data where the board's own partition table has it, if the new layout
    has it elsewhere (its keys would stay behind outside the new table),
-2. flashes bootloader, partition table and app (firmware/mkimage.sh: bootloader.bin,
-   partitions.bin, esp32-euicc-fw.bin in firmware/<chip>/target/<Rust target>/release,
+2. flashes bootloader, partition table and app (firmware/esp32/mkimage.sh: bootloader.bin,
+   partitions.bin, esp32-euicc-fw.bin in firmware/esp32/<chip>/target/<Rust target>/release,
    or the directory given with --build),
 3. issues a random EID (89049032...): key generated on the card, eUICC certificates
    signed by the GSMA SGP.26 test EUM (certs/sgp26-v3.0: its key is published with
@@ -69,7 +69,7 @@ def data_partitions(table_bin):
     return out
 
 
-# the chips with a board build: their Rust target (firmware/<chip>/.cargo/config.toml)
+# the chips with a board build: their Rust target (firmware/esp32/<chip>/.cargo/config.toml)
 CHIPS = {'esp32s3': 'xtensa-esp32s3-espidf', 'esp32c6': 'riscv32imac-esp-espidf'}
 # their chip ID in an image header (ESP-IDF esp_chip_id_t)
 CHIP_IDS = {'esp32s3': 9, 'esp32c6': 13}
@@ -86,8 +86,8 @@ def image_chip_id(path):
 
 
 def release_build(chip):
-    """the release build of a chip folder (firmware/mkimage.sh writes the images there)"""
-    return os.path.join(HERE, '..', 'firmware', chip, 'target', CHIPS[chip], 'release')
+    """the release build of a chip folder (firmware/esp32/mkimage.sh writes the images there)"""
+    return os.path.join(HERE, '..', 'firmware', 'esp32', chip, 'target', CHIPS[chip], 'release')
 
 FILES = (('0x0', 'bootloader.bin'), ('0x8000', 'partitions.bin'), ('0x10000', 'esp32-euicc-fw.bin'))
 
@@ -169,7 +169,7 @@ def main():
     ap.add_argument('--chip', choices=sorted(CHIPS), default='esp32s3', help='the board\'s chip (default esp32s3)')
     ap.add_argument('--build',
                     help='directory with bootloader.bin, partitions.bin and esp32-euicc-fw.bin '
-                         '(default: the chip\'s release build, firmware/mkimage.sh <chip>)')
+                         '(default: the chip\'s release build, firmware/esp32/mkimage.sh <chip>)')
     ap.add_argument('--pki', default=P.SGP26_DIR,
                     help='the EUM that signs the board\'s certificate: a directory from euicc_prov.py pki-init '
                          '(default: the SGP.26 test EUM, certs/sgp26-v3.0)')
@@ -208,7 +208,7 @@ def main():
         # everything checked before anything is erased
         missing = [f for _, f in FILES if not os.path.exists(os.path.join(build, f))]
         if missing:
-            raise SystemExit('%s: %s not found (build the firmware, then firmware/mkimage.sh)'
+            raise SystemExit('%s: %s not found (build the firmware, then firmware/esp32/mkimage.sh)'
                              % (build, ', '.join(missing)))
         # images of another chip would be refused only after the erase below
         for name in ('bootloader.bin', 'esp32-euicc-fw.bin'):

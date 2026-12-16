@@ -371,10 +371,10 @@ static DEFAULT_ROOT_DS: &CStr = c"lpa.ds.gsma.com";
 static DEFAULT_ARAM: &CStr = c"*,community";
 
 /// The ESP32-S3 controller's BLE transmit power levels (dBm), as the
-/// firmware gives them (firmware/src/ble.rs).
+/// firmware gives them (firmware/esp32/src/ble.rs).
 static ESP32S3_TX_DBM: [i8; 16] = [-24, -21, -18, -15, -12, -9, -6, -3, 0, 3, 6, 9, 12, 15, 18, 20];
 
-/// The card of the ESP32 firmware: its names (firmware/src/main.rs,
+/// The card of the ESP32 firmware: its names (firmware/esp32/src/main.rs,
 /// card_config) and the ESP32-S3's transmit power levels.
 fn esp32_config() -> Config {
     let d = Config::default();

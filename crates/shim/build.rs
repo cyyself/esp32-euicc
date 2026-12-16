@@ -76,11 +76,20 @@ fn main() {
         .iter()
         .flat_map(|chip| {
             ["Cargo.toml", "Cargo.lock", "sdkconfig.defaults", "rust-toolchain.toml", ".cargo"]
-                .map(|f| format!("firmware/{chip}/{f}"))
+                .map(|f| format!("firmware/esp32/{chip}/{f}"))
         })
         .collect();
-    let mut sources =
-        vec!["Cargo.toml", "crates", "tools", "firmware/src", "firmware/build.rs", "firmware/components", "firmware/sdkconfig.defaults"];
+    let mut sources = vec![
+        "Cargo.toml",
+        "crates",
+        "tools",
+        "firmware/esp32/src",
+        "firmware/esp32/build.rs",
+        "firmware/esp32/components",
+        "firmware/esp32/sdkconfig.defaults",
+        "firmware/esp32/partitions.csv",
+        "firmware/esp32/partitions-large-app.csv",
+    ];
     sources.extend(chips.iter().map(String::as_str));
     watch(&root, &sources);
     watch(&free, &["Cargo.toml", "crates"]);

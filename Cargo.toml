@@ -1,6 +1,7 @@
 # Rust workspace of the eUICC (host side): the board's crate on freeEUICC (the
 # standard card, the freeEUICC submodule) and its host library.  The firmware
-# (firmware/) is a workspace of its own: it needs the ESP toolchain and build-std.
+# (firmware/esp32/<chip>) is a Cargo project per chip: it needs the ESP toolchain
+# and build-std.
 [workspace]
 resolver = "2"
 members = ["crates/shim", "crates/shim-host"]
