@@ -38,10 +38,26 @@ pub(crate) fn erase_all() {
     vectors::erase_all(&BOARD_KEYS);
 }
 
+/// The ESP32-S3 controller's BLE transmit power levels (dBm), as the
+/// firmware gives them.
+pub(crate) const ESP32S3_TX_DBM: [i8; 16] = [-24, -21, -18, -15, -12, -9, -6, -3, 0, 3, 6, 9, 12, 15, 18, 20];
+
+/// The board's configuration of the vectors: the ESP32 firmware's names and
+/// the ESP32-S3's transmit power levels.
+pub(crate) fn esp32_config() -> crate::Config {
+    crate::Config {
+        card: freeeuicc::Config { sas_accreditation_number: "ESP32-EUICC-TEST".into(), ..Default::default() },
+        menu_title: "ESP32 eUICC".into(),
+        ble_name_tag: "ESP32".into(),
+        ble_tx_dbm: ESP32S3_TX_DBM.to_vec(),
+        ..crate::Config::default()
+    }
+}
+
 /// The board's card on the stored state, with these menu bits and dummy profile.
 pub(crate) fn boot(stk: StkMenu, dummy: bool) -> Box<Euicc> {
     crate::platform::testing::init();
-    crate::new(crate::Config { stk_menu: stk, dummy_profile: dummy, ..crate::Config::default() })
+    crate::new(crate::Config { stk_menu: stk, dummy_profile: dummy, ..esp32_config() })
 }
 
 /// `f` with the board taken out of the card (as the card calls it).

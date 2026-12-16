@@ -94,10 +94,16 @@ pub struct Config {
     pub aram_hashes: String,
     /// BLE: 6 hex digits of the BT address for the default names
     pub ble_address_suffix: String,
+    /// BLE: the board's word in the default names, between the protocol's
+    /// and the address digits ("BLE-eSIM-" + this + "-" + 6 hex digits; not
+    /// in 9eSIM's; empty: none).  A name is cut at 23 characters.
+    pub ble_name_tag: String,
     /// BLE: the protocol advertised until one is chosen
     pub ble_default_protocol: ble::Proto,
     /// The SIM Toolkit menu (empty: no menu).
     pub stk_menu: StkMenu,
+    /// The SIM Toolkit menu's title.
+    pub menu_title: String,
     /// Present the dummy profile while no profile is enabled (only with the menu on).
     pub dummy_profile: bool,
     /// BLE transmit power levels of the radio (dBm, ascending; empty: no
@@ -110,19 +116,18 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Config {
-            card: freeeuicc::Config {
-                sas_accreditation_number: "ESP32-EUICC-TEST".into(),
-                ..freeeuicc::Config::default()
-            },
+            card: freeeuicc::Config::default(),
             ta1: 0x96,                         // Fi=512, Di=32
             t1: true,                          // T=0 and T=1 offered
             class_indicator: 0x02,             // class B (3 V) only, clock stop not supported
             aram_hashes: "*,community".into(), // all apps (OMAPI), the open LPA apps' keys
             ble_address_suffix: "".into(),
+            ble_name_tag: "".into(),
             ble_default_protocol: ble::Proto::NineEsim, // unless the firmware sets one
             stk_menu: StkMenu::PROFILES | StkMenu::BLE,
+            menu_title: "eUICC".into(),
             dummy_profile: true,
-            ble_tx_dbm: crate::ESP32S3_TX_DBM.to_vec(),
+            ble_tx_dbm: Vec::new(),  // the firmware gives its radio's
             ble_tx_dbm_default: -24, // the lowest: the card sits next to the phone
         }
     }
@@ -136,6 +141,7 @@ pub(crate) struct Settings {
     pub(crate) class_indicator: u8,
     pub(crate) aram_hashes: String,
     pub(crate) stk_menu: StkMenu,
+    pub(crate) menu_title: String,
     pub(crate) dummy_profile: bool,
 }
 
@@ -152,6 +158,7 @@ impl Board {
     fn new(cfg: &Config) -> Board {
         let mut blecfg: Box<ble::SettingsStore> = Box::default();
         blecfg.set_tx_levels(&cfg.ble_tx_dbm, cfg.ble_tx_dbm_default.into());
+        blecfg.set_name_tag(&cfg.ble_name_tag);
         let suffix = cfg.ble_address_suffix.as_str();
         blecfg.init((!suffix.is_empty()).then_some(suffix), cfg.ble_default_protocol);
         let mut board = Board {
@@ -161,6 +168,7 @@ impl Board {
                 class_indicator: cfg.class_indicator,
                 aram_hashes: cfg.aram_hashes.clone(),
                 stk_menu: cfg.stk_menu,
+                menu_title: cfg.menu_title.clone(),
                 dummy_profile: cfg.dummy_profile,
             },
             blecfg,

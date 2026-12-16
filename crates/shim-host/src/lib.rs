@@ -370,11 +370,28 @@ pub struct CConfig {
 static DEFAULT_ROOT_DS: &CStr = c"lpa.ds.gsma.com";
 static DEFAULT_ARAM: &CStr = c"*,community";
 
+/// The ESP32-S3 controller's BLE transmit power levels (dBm), as the
+/// firmware gives them (firmware/src/ble.rs).
+static ESP32S3_TX_DBM: [i8; 16] = [-24, -21, -18, -15, -12, -9, -6, -3, 0, 3, 6, 9, 12, 15, 18, 20];
+
+/// The card of the ESP32 firmware: its names (firmware/src/main.rs,
+/// card_config) and the ESP32-S3's transmit power levels.
+fn esp32_config() -> Config {
+    let d = Config::default();
+    Config {
+        card: shim::CardConfig { sas_accreditation_number: "ESP32-EUICC-TEST".into(), ..d.card.clone() },
+        menu_title: "ESP32 eUICC".into(),
+        ble_name_tag: "ESP32".into(),
+        ble_tx_dbm: ESP32S3_TX_DBM.to_vec(),
+        ..d
+    }
+}
+
 /// # Safety
 /// `cfg` points to a writable `euicc_config_t`.
 #[no_mangle]
 pub unsafe extern "C" fn euicc_default_config(cfg: *mut CConfig) {
-    let d = Config::default();
+    let d = esp32_config();
     // SAFETY: the caller's struct; the strings are static.
     unsafe {
         cfg.write(CConfig {
@@ -388,8 +405,8 @@ pub unsafe extern "C" fn euicc_default_config(cfg: *mut CConfig) {
             ble_default_proto: d.ble_default_protocol as c_int,
             stk_menu: d.stk_menu.bits().into(),
             dummy_profile: d.dummy_profile as c_int,
-            ble_tx_dbm: shim::ESP32S3_TX_DBM.as_ptr(),
-            ble_tx_dbm_n: shim::ESP32S3_TX_DBM.len() as c_int,
+            ble_tx_dbm: ESP32S3_TX_DBM.as_ptr(),
+            ble_tx_dbm_n: ESP32S3_TX_DBM.len() as c_int,
             ble_tx_dbm_default: d.ble_tx_dbm_default.into(),
             pin_counter_first: d.card.pin_counter_first as c_int,
         })
@@ -400,7 +417,7 @@ pub unsafe extern "C" fn euicc_default_config(cfg: *mut CConfig) {
 /// `cfg` is NULL or a valid `euicc_config_t` whose strings are valid.
 #[no_mangle]
 pub unsafe extern "C" fn euicc_init(cfg: *const CConfig) -> c_int {
-    let mut c = Config::default();
+    let mut c = esp32_config();
     if !cfg.is_null() {
         // SAFETY: see above.
         let s = unsafe { &*cfg };

@@ -26,7 +26,7 @@ crates/shim/           the board's card on freeEUICC (Rust, no_std + alloc)
   src/platform.rs      freeEUICC's platform and the board's services (chip ID, trace, Wi-Fi,
                        relay, contacts speed); crypto.rs: what BLE and the console need
   testdata/            the board's vectors recorded from the C implementation (README.md)
-crates/shim-host/      the board's card as libeuicc_host.so (C ABI) for the Python tests
+crates/shim-host/      the board's card as libshim_host.so (C ABI) for the Python tests
 firmware/              the firmware (esp-idf-svc), sources shared by the chips (src/, build.rs):
                        ISO 7816 driver (iso7816.rs), the card task (card.rs), NVS platform,
                        console, TinyUSB CCID (usb_ccid.rs; usb_ccid_none.rs without USB OTG),
@@ -74,6 +74,13 @@ data). Here also:
   dummy profile, BLE, the console, the transports) is in `crates/shim`, on
   freeEUICC's extension points; a change of the card's standard behaviour goes
   to freeEUICC.
+* **The shim has no hardware code**: `crates/shim` (`no_std` + `alloc`)
+  reaches the board through traits (freeEUICC's `Platform`, the shim's
+  `Board`, `T0Io` for the SIM contacts, `BleLink`); what differs between
+  boards (the SIM Toolkit menu's title, the board's word in the BLE names, the
+  radio's transmit power levels, the SAS accreditation number) is in its
+  `Config`, which the firmware fills. It builds for a microcontroller without
+  an OS: `cargo +stable build -p shim --target thumbv7em-none-eabihf`.
 * **`unsafe`** in the firmware only in `src/idf/` (`#![deny(unsafe_code)]`
   elsewhere), whose wrappers keep the conditions of the C calls (handles made
   by the call that creates the object, buffers owned by a transfer until it

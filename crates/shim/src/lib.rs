@@ -48,6 +48,3 @@ pub fn version() -> alloc::string::String {
     }
     v
 }
-
-/// The transmit power levels of the ESP32-S3 controller (dBm).
-pub const ESP32S3_TX_DBM: [i8; 16] = [-24, -21, -18, -15, -12, -9, -6, -3, 0, 3, 6, 9, 12, 15, 18, 20];

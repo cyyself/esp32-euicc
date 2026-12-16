@@ -78,6 +78,13 @@ fn ble_address_suffix() -> String {
     format!("{b3:02X}{b4:02X}{b5:02X}")
 }
 
+/// The SIM Toolkit menu's title.
+const MENU_TITLE: &str = "ESP32 eUICC";
+/// The board's word in the default BLE names ("BLE-eSIM-ESP32-" + 6 hex digits).
+const BLE_NAME_TAG: &str = "ESP32";
+/// The SAS accreditation number in EUICCInfo2 (a test card's).
+const SAS_ACCREDITATION_NUMBER: &str = "ESP32-EUICC-TEST";
+
 /// The core's configuration from the build options.
 fn card_config() -> shim::Config {
     let mut stk_menu = match (config::STK_MENU, config::BLE) {
@@ -95,6 +102,7 @@ fn card_config() -> shim::Config {
             default_dp_address: config::DEFAULT_SMDP.into(),
             root_ds_address: config::ROOT_SMDS.into(),
             pin_counter_first: config::PIN_COUNTER_FIRST,
+            sas_accreditation_number: SAS_ACCREDITATION_NUMBER.into(),
             ..defaults.card.clone()
         },
         ta1: config::TA1,
@@ -104,7 +112,9 @@ fn card_config() -> shim::Config {
         ble_default_protocol: config::BLE_DEFAULT_PROTOCOL,
         dummy_profile: config::DUMMY_PROFILE,
         stk_menu,
+        menu_title: MENU_TITLE.into(),
         ble_address_suffix: ble_address_suffix(),
+        ble_name_tag: BLE_NAME_TAG.into(),
         ..defaults
     };
     if config::BLE {

@@ -3,7 +3,7 @@
 //! [`freeeuicc::extension::Extension::set_up_menu`]).
 //!
 //! ```text
-//!   ESP32 eUICC
+//!   <title>               Config::menu_title (the ESP32 firmware's: "ESP32 eUICC")
 //!     Switch profile      SELECT ITEM of the installed profiles and "No profile";
 //!                         the choice is enabled (or the enabled profile is
 //!                         disabled: the dummy profile follows) and the phone is
@@ -1355,7 +1355,7 @@ impl Board {
         if self.has_debug_menu() {
             items.push(item(MainMenu::Debug, b"Debug", ALPHA_MAX));
         }
-        Some(Menu { title: alpha(b"ESP32 eUICC", ALPHA_MAX, ucs2), items })
+        Some(Menu { title: alpha(self.cfg.menu_title.as_bytes(), ALPHA_MAX, ucs2), items })
     }
 
     /// MENU SELECTION: a main menu item chosen.  False if the menu is off

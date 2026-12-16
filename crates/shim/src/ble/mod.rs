@@ -119,15 +119,16 @@ impl Proto {
         }
     }
 
-    /// The start of the default name, followed by the 6 hex digits of the BT
-    /// address.
+    /// The start of the default name, followed by the board's tag and '-'
+    /// (not 9eSIM's: [`SettingsStore::set_name_tag`]) and the 6 hex digits of
+    /// the BT address.
     fn name_prefix(self) -> &'static [u8] {
         match self {
             Proto::NineEsim => NINE_ESIM_PREFIX,
-            Proto::Linklan => b"BLE-eSIM-ESP32-",
-            Proto::Estk => b"ESTKme-ESP32-",
-            Proto::EstkRed => b"ESTKme RED ESP32-",
-            Proto::BeeSim => b"BeeSIM-ESP32-",
+            Proto::Linklan => b"BLE-eSIM-",
+            Proto::Estk => b"ESTKme-",
+            Proto::EstkRed => b"ESTKme RED ",
+            Proto::BeeSim => b"BeeSIM-",
         }
     }
 
@@ -630,6 +631,8 @@ pub struct SettingsStore {
     default_protocol: Proto,
     tx_levels: Vec<i8>,
     tx_default: i32,
+    /// the board's word in the default names (printable, no '|'; empty: none)
+    name_tag: Vec<u8>,
     on_change: Option<Box<dyn FnMut() + Send>>,
     /// test hook: the storage fails
     #[cfg(test)]
@@ -648,6 +651,7 @@ impl Default for SettingsStore {
             default_protocol: Proto::NineEsim,
             tx_levels: Vec::new(),
             tx_default: 0,
+            name_tag: Vec::new(),
             on_change: None,
             #[cfg(test)]
             storage_fails: false,
@@ -694,6 +698,14 @@ impl SettingsStore {
         self.tx_default = default;
     }
 
+    /// The board's word in the default names, between the protocol's and the
+    /// address digits ("BLE-eSIM-" + `tag` + "-" + 6 hex digits; not in
+    /// 9eSIM's; empty: none); its characters a name cannot have are left out.
+    /// Before [`SettingsStore::init`].
+    pub(crate) fn set_name_tag(&mut self, tag: &str) {
+        self.name_tag = tag.bytes().filter(|&c| (b' '..=b'~').contains(&c) && c != b'|').collect();
+    }
+
     /// The radio's transmit power levels (empty: no setting).
     pub(crate) fn tx_levels(&self) -> &[i8] {
         &self.tx_levels
@@ -728,7 +740,12 @@ impl SettingsStore {
     }
 
     fn default_name(&self, p: Proto) -> Vec<u8> {
-        let mut n = [p.name_prefix(), self.address_digits.as_slice()].concat();
+        let mut n = p.name_prefix().to_vec();
+        if p != Proto::NineEsim && !self.name_tag.is_empty() {
+            n.extend_from_slice(&self.name_tag);
+            n.push(b'-');
+        }
+        n.extend_from_slice(&self.address_digits);
         n.truncate(NAME_MAX);
         n
     }
@@ -951,6 +968,14 @@ pub(crate) mod tests {
     /// the tests share the platform's storage ("ble")
     pub(crate) static LOCK: Mutex<()> = Mutex::new(());
 
+    /// A store with the ESP32 firmware's tag in the default names (the
+    /// vectors' names).
+    fn store() -> SettingsStore {
+        let mut s = SettingsStore::default();
+        s.set_name_tag("ESP32");
+        s
+    }
+
     fn fresh(stored: Option<&[u8]>, digits: Option<&str>, proto: Proto) -> SettingsStore {
         crate::platform::testing::init();
         match stored {
@@ -958,13 +983,40 @@ pub(crate) mod tests {
             None => plat().storage_erase(KEY),
         }
         .unwrap();
-        let mut s = SettingsStore::default();
+        let mut s = store();
         s.init(digits, proto);
         s
     }
 
     fn stored() -> Option<Vec<u8>> {
         crate::platform::storage_get(KEY)
+    }
+
+    #[test]
+    fn default_names_tag() {
+        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::platform::testing::init();
+        plat().storage_erase(KEY).unwrap();
+        let names = |tag: &str| {
+            let mut s = SettingsStore::default();
+            s.set_name_tag(tag);
+            s.init(Some("1a2b3c"), Proto::NineEsim);
+            s.set_protocols(&[Proto::NineEsim, Proto::Linklan, Proto::EstkRed, Proto::BeeSim]).unwrap();
+            plat().storage_erase(KEY).unwrap();
+            let c = s.settings().clone();
+            [Proto::NineEsim, Proto::Linklan, Proto::EstkRed, Proto::BeeSim].map(|p| c.protocol(p).name().to_string())
+        };
+        // no tag: the protocol's start and the address digits
+        assert_eq!(names(""), ["9eSIM1A2B3C", "BLE-eSIM-1A2B3C", "ESTKme RED 1A2B3C", "BeeSIM-1A2B3C"]);
+        // a name cannot have '|' or a control character; 23 characters at most
+        assert_eq!(
+            names("STM32|U5\n"),
+            ["9eSIM1A2B3C", "BLE-eSIM-STM32U5-1A2B3C", "ESTKme RED STM32U5-1A2B", "BeeSIM-STM32U5-1A2B3C"]
+        );
+        assert_eq!(
+            names("STM32\x07"),
+            ["9eSIM1A2B3C", "BLE-eSIM-STM32-1A2B3C", "ESTKme RED STM32-1A2B3C", "BeeSIM-STM32-1A2B3C"]
+        );
     }
 
     #[test]
@@ -1057,7 +1109,7 @@ pub(crate) mod tests {
         let s = fresh(Some(b"ABCDEX123456"), None, Proto::NineEsim);
         assert_eq!(s.settings().primary_settings().name(), "9eSIM000000");
         // BLC1 with a TX power
-        let mut s = SettingsStore::default();
+        let mut s = store();
         s.set_tx_levels(&[-12, 0, 9], 0);
         plat().storage_write(KEY, b"BLC1\x81\x00\x04abcd\x89").unwrap();
         s.init(None, Proto::NineEsim);
@@ -1141,7 +1193,7 @@ pub(crate) mod tests {
         let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         crate::platform::testing::init();
         plat().storage_erase(KEY).unwrap();
-        let mut s = SettingsStore::default();
+        let mut s = store();
         assert!(s.settings().protocols().is_empty());
         s.set_tx_levels(&[-12, -6, 0, 3, 9], -6);
         s.init(Some("abcdef"), Proto::Linklan);
@@ -1297,7 +1349,7 @@ pub(crate) mod tests {
         let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         crate::platform::testing::init();
         let text = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/blecfg/vectors.txt"));
-        let mut s = SettingsStore::default();
+        let mut s = store();
         let mut n = 0;
         for line in text.lines() {
             let f: Vec<&str> = line.split('\t').collect();
@@ -1308,7 +1360,7 @@ pub(crate) mod tests {
                     } else {
                         plat().storage_write(KEY, &hex::decode(f[1]).unwrap()).unwrap();
                     }
-                    s = SettingsStore::default();
+                    s = store();
                 }
                 "levels" => {
                     let lv: Vec<i8> =

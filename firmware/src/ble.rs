@@ -410,7 +410,7 @@ fn reconfig() {
 /// ([`shim::Config::ble_tx_dbm`]).  ESP32-S3 (and C3): `ESP_PWR_LVL_N24` (0) ..
 /// `ESP_PWR_LVL_P20`.
 #[cfg(not(esp_idf_idf_target_esp32c6))]
-pub(crate) use shim::ESP32S3_TX_DBM as TX_DBM;
+pub(crate) const TX_DBM: [i8; 16] = [-24, -21, -18, -15, -12, -9, -6, -3, 0, 3, 6, 9, 12, 15, 18, 20];
 /// ESP32-C6: `ESP_PWR_LVL_N15` (3) .. `ESP_PWR_LVL_P20`.
 #[cfg(esp_idf_idf_target_esp32c6)]
 pub(crate) const TX_DBM: [i8; 13] = [-15, -12, -9, -6, -3, 0, 3, 6, 9, 12, 15, 18, 20];
